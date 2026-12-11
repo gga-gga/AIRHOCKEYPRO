@@ -150,7 +150,7 @@ struct MenuView: View {
     /// 名前の欄。入力中は 1 行の入力欄、それ以外は 2 行まで折り返して全体を見せる
     private func nameField(_ placeholder: String, text: Binding<String>, stripe: Color,
                            field: Field, space: BoardSpace) -> some View {
-        let font = AppFont.teko(size: space.length(52))
+        let font = AppFont.teko(size: space.length(60))
         let w = space.length(fieldSize.width), h = space.length(fieldSize.height)
         let faceWidth = PlateBackground.faceWidth(width: w, height: h)
         let isEditing = focusedField == field
@@ -187,7 +187,7 @@ struct MenuView: View {
                 Group {
                     if !isEditing && !isEmpty {
                         FittedName(text: text.wrappedValue, color: Palette.nameText,
-                                   fontSize: space.length(52), width: faceWidth, height: h * 0.84)
+                                   fontSize: space.length(60), width: faceWidth, height: h * 0.84)
                             .allowsHitTesting(false)
                     }
                 }

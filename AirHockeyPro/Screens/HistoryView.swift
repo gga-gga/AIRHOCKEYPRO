@@ -30,7 +30,7 @@ struct HistoryView: View {
                         CenteredText(text: "NO MATCHES YET", font: AppFont.teko(size: space.length(80), weight: 600),
                                      color: Palette.frame)
                         Text("まだ対戦履歴はありません")
-                            .font(.system(size: space.length(24), weight: .bold))
+                            .font(Font(AppFont.japanese(size: space.length(24)) as CTFont))
                             .foregroundStyle(Palette.background)
                     }
                 } else {
@@ -95,7 +95,7 @@ struct HistoryView: View {
                 CenteredText(text: "WIN", font: AppFont.teko(size: space.length(22), weight: 700), color: .white)
                     .frame(height: space.length(18))
             }
-            CenteredText(text: name, font: AppFont.teko(size: space.length(42)), color: textColor)
+            CenteredText(text: name, font: AppFont.teko(size: space.length(48)), color: textColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
         }

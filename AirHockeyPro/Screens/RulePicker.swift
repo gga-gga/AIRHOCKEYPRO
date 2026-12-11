@@ -132,7 +132,7 @@ struct RuleCard: View {
 
     private var caption: some View {
         Text(summary(for: rules))
-            .font(.system(size: space.length(22), weight: .bold))
+            .font(Font(AppFont.japanese(size: space.length(22)) as CTFont))
             .foregroundStyle(Palette.backgroundText)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
@@ -208,7 +208,7 @@ struct RuleMenu: View {
             CenteredText(text: title, font: AppFont.teko(size: space.length(34), weight: 700), color: .white)
                 .fixedSize()
             Text(subtitle)
-                .font(.system(size: space.length(18), weight: .bold))
+                .font(Font(AppFont.japanese(size: space.length(18)) as CTFont))
                 .foregroundStyle(Palette.background)
         }
         .frame(width: space.length(180), alignment: .leading)
@@ -260,7 +260,7 @@ struct RuleMenu: View {
             CenteredText(text: "DEUCE", font: AppFont.teko(size: space.length(34), weight: 700), color: .white)
                 .fixedSize()
             Text("あと 1 点同士から 2 点差まで（先取のとき）")
-                .font(.system(size: space.length(18), weight: .bold))
+                .font(Font(AppFont.japanese(size: space.length(18)) as CTFont))
                 .foregroundStyle(Palette.background)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)

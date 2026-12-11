@@ -156,7 +156,7 @@ private struct Callout: View {
 
             if let subtitle {
                 CenteredText(text: subtitle,
-                             font: AppFont.teko(size: space.length(46), weight: 500),
+                             font: AppFont.teko(size: space.length(52), weight: 500),
                              color: .white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
@@ -228,7 +228,7 @@ private struct ReplayOverlay: View {
             }
             .frame(width: space.length(150), height: space.length(5))
             Text("タップでスキップ")
-                .font(.system(size: space.length(15), weight: .bold))
+                .font(Font(AppFont.japanese(size: space.length(15)) as CTFont))
                 .foregroundStyle(.white.opacity(0.8))
         }
         .padding(.horizontal, space.length(18))

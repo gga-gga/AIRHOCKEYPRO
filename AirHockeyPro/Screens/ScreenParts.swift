@@ -241,7 +241,7 @@ struct NamePlate: View {
         PlateBackground(stripe: stripe)
             .frame(width: w, height: h)
             .overlay(
-                FittedName(text: name, color: Palette.nameText, fontSize: space.length(46),
+                FittedName(text: name, color: Palette.nameText, fontSize: space.length(53),
                            width: PlateBackground.faceWidth(width: w, height: h), height: h * 0.84)
             )
     }
@@ -261,8 +261,7 @@ struct FittedName: View {
             CenteredText(text: text, font: font, color: color)
                 .lineLimit(1)
                 .fixedSize()
-            Text(text)
-                .font(Font(font as CTFont))
+            MixedText.text(text, font: font)
                 .foregroundStyle(color)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
@@ -282,7 +281,7 @@ struct SegmentedChoice<Value: Hashable>: View {
     let space: BoardSpace
     /// 盤面座標の大きさ
     let size: CGSize
-    /// 日本語の選択肢は標準の太字、英数字は Teko
+    /// 日本語の選択肢は Murecho の太字、英数字は Teko
     var japanese = false
     /// false なら、どれも選ばれていない見た目にする（使えないときなど）
     var showsSelection = true
@@ -304,7 +303,7 @@ struct SegmentedChoice<Value: Hashable>: View {
                         Capsule().fill(selected ? Color.white : Palette.frame)
                         if japanese {
                             Text(label(option))
-                                .font(.system(size: space.length(innerHeight * 0.45), weight: .bold))
+                                .font(Font(AppFont.japanese(size: space.length(innerHeight * 0.45)) as CTFont))
                                 .foregroundStyle(selected ? Color.black : Palette.plate)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)

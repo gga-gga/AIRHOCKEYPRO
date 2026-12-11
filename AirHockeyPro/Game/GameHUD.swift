@@ -320,7 +320,7 @@ struct PlayerNameLabel: View {
 
     var body: some View {
         // プレートの白い面の中央にそろえる
-        CenteredText(text: name, font: AppFont.teko(size: space.length(48)), color: Palette.nameText)
+        CenteredText(text: name, font: AppFont.teko(size: space.length(55)), color: Palette.nameText)
             .lineLimit(1)
             .minimumScaleFactor(0.4)
             .frame(width: space.length(290), height: space.length(80))
