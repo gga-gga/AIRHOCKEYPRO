@@ -17,15 +17,19 @@ Android 版（`app/src/main`）を SwiftUI + UIKit で iPad 向けに作り直�
 | `App/ContentView.swift` | 画面遷移（Intent） |
 | `Screens/MenuView.swift` | MainActivity |
 | `Game/GameScreen.swift` | GameActivity・ポーズダイアログ |
-| `Game/GameView.swift` | GameView（描画・マルチタッチ） |
+| `Game/GameTableView.swift` | 対戦画面の背景・台・ゴール（コードで描画） |
+| `Game/GameHUD.swift` | 得点（7 セグメント表示）・名前・中断ボタン |
+| `Game/GameView.swift` | GameView（マレット・パックの描画・マルチタッチ） |
 | `Game/GameEngine.swift` | GameView（移動・当たり判定・ゴール判定） |
 | `Screens/ResultView.swift` | ResultActivity |
 | `Screens/HistoryView.swift` | HistoryActivity / HistoryAdapter |
 | `Common/HistoryStore.swift` | HistoryManager（UserDefaults に直近 5 試合） |
 | `Common/SoundPlayer.swift` | SoundPool |
 
-座標は背景画像（800×1280）基準の「盤面座標」で計算し、画面サイズに合わせて拡大縮小します。
-Android 版のピクセル値（1600×2560 端末向け）の 1/2 が盤面座標です。
+対戦画面は画像を使わずコードで描いています。デザインカンプと同じ 900×1300 の「盤面座標」で
+計算・描画し、縦横比を保ったまま画面に収まるよう拡大縮小します（余白には背景の文字柄が広がる）。
+速さや大きさは Android 版の値にフィールドの大きさの比（`Board.unit`）を掛けて使っています。
+タイトル・結果・履歴画面は従来どおり背景画像（800×1280）を使います。
 
 ## 操作
 Android 版と同じく、各プレイヤーは自陣で **2 本指** を置いてマレットを操作します

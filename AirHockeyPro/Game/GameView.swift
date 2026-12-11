@@ -13,7 +13,7 @@ final class GameView: UIView {
     private var displayLink: CADisplayLink?
     private var lastTimestamp: CFTimeInterval?
     private var accumulator: CFTimeInterval = 0
-    private var space = BoardSpace(container: .zero)
+    private var space = BoardSpace(container: .zero, design: Board.size)
 
     init(controller: GameController) {
         self.controller = controller
@@ -21,7 +21,11 @@ final class GameView: UIView {
         isMultipleTouchEnabled = true
         backgroundColor = .clear
 
-        for (piece, color) in [(redLayer, UIColor.red), (blueLayer, UIColor.blue), (puckLayer, UIColor.white)] {
+        // 配色はデザインに合わせる（赤 #C00000 / 青 #156082 / パックは枠と同じ濃い灰色）
+        let red = UIColor(red: 0xC0 / 255, green: 0, blue: 0, alpha: 1)
+        let blue = UIColor(red: 0x15 / 255, green: 0x60 / 255, blue: 0x82 / 255, alpha: 1)
+        let puck = UIColor(white: 0x59 / 255, alpha: 1)
+        for (piece, color) in [(redLayer, red), (blueLayer, blue), (puckLayer, puck)] {
             piece.backgroundColor = color.cgColor
             piece.borderColor = UIColor.black.cgColor
             layer.addSublayer(piece)
@@ -35,7 +39,7 @@ final class GameView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        space = BoardSpace(container: bounds.size)
+        space = BoardSpace(container: bounds.size, design: Board.size)
         render()
     }
 
@@ -103,7 +107,7 @@ final class GameView: UIView {
         piece.bounds = CGRect(x: 0, y: 0, width: r * 2, height: r * 2)
         piece.position = space.point(center)
         piece.cornerRadius = r
-        piece.borderWidth = space.length(2.5) // Android: 5px
+        piece.borderWidth = space.length(2.5 * Board.unit) // Android: 5px
     }
 
     // MARK: - タッチ

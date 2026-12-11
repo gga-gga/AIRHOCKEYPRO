@@ -7,19 +7,21 @@ import Foundation
 final class GameEngine {
     static let timeStep: Double = 1.0 / 60.0
 
-    // MARK: - 調整値（Android 版の px 値の 1/2）
+    // MARK: - 調整値
+    // Android 版の px 値の 1/2 に、フィールドの大きさの比（Board.unit）を掛けたもの。
+    // 盤面に対する大きさ・速さの割合は Android 版と同じになる。
 
     static let winningScore = 10
 
-    static let puckRadius: CGFloat = 10            // 20px
-    static let initialMalletRadius: CGFloat = 25   // 50px
-    static let minMalletRadius: CGFloat = 20       // 40px
-    static let maxMalletRadius: CGFloat = 50       // 100px
+    static let puckRadius: CGFloat = 10 * Board.unit            // 20px
+    static let initialMalletRadius: CGFloat = 25 * Board.unit   // 50px
+    static let minMalletRadius: CGFloat = 20 * Board.unit       // 40px
+    static let maxMalletRadius: CGFloat = 50 * Board.unit       // 100px
 
-    static let resetPuckSpeed: CGFloat = 2.5       // 5px / frame
-    static let normalPuckSpeed: CGFloat = 10       // 20px / frame
-    static let minPuckSpeed: CGFloat = 5           // 10px / frame
-    static let maxPuckSpeed: CGFloat = 35          // 70px / frame
+    static let resetPuckSpeed: CGFloat = 2.5 * Board.unit       // 5px / frame
+    static let normalPuckSpeed: CGFloat = 10 * Board.unit       // 20px / frame
+    static let minPuckSpeed: CGFloat = 5 * Board.unit           // 10px / frame
+    static let maxPuckSpeed: CGFloat = 35 * Board.unit          // 70px / frame
 
     /// true: Android 版と同じく 2 本指でマレットを操作（中点で移動・ピンチで大きさ変更）。
     /// false にすると 1 本指でも移動できる（2 本指ならピンチも可）。
@@ -219,11 +221,7 @@ final class GameEngine {
 
     /// 上下の壁に当たったときのゴール判定（壁を 4 分割した真ん中 2 区画がゴール）
     private func checkGoal(top: Bool) -> Bool {
-        let width = Board.wallRight - Board.wallLeft
-        let goalLeft = Board.wallLeft + width / 4
-        let goalRight = goalLeft + width / 2
-
-        if puck.x > goalLeft && puck.x < goalRight {
+        if puck.x > Board.goalLeft && puck.x < Board.goalRight {
             if top {
                 score2 += 1   // 上のゴールに入った → プレイヤー2の得点
             } else {
