@@ -122,9 +122,9 @@ final class GameEngine {
                       radius: Self.initialMalletRadius)
     }
 
-    /// ゲーム開始：ランダムな方向にパックを送り出す
-    func start() {
-        resetPuck(towardBottom: Bool.random())
+    /// ゲーム開始：中央からパックを送り出す（向きはカウントダウン中に矢印で知らせたもの）
+    func start(towardBottom: Bool) {
+        resetPuck(towardBottom: towardBottom)
     }
 
     /// ゴール後の演出が終わったら呼ぶ：失点した側へゆっくり送り出す

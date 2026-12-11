@@ -12,6 +12,8 @@ final class SoundPlayer {
         case middleMalletHit = "middle_mallet_sound" // 最小・最大以外の大きさで打った
         case bigMalletHit = "big_mallet_sound"      // 最大のマレットで打った
         case point = "score_sound"                  // 得点が入った
+        case countdown = "count_sound"              // 試合開始のカウントダウン 3・2・1
+        case go = "go_sound"                        // 試合開始の GO!
     }
 
     private let voicesPerEffect = 4

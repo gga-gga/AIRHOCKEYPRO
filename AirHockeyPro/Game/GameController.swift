@@ -10,8 +10,15 @@ final class GameController: ObservableObject {
         case timeUp
     }
 
+    /// 試合開始のカウントダウン（3・2・1 → GO!）の経過秒数。カウントダウン中だけ値が入る。
+    /// 毎フレーム変わるので、カウントダウンの表示だけが見る別のオブジェクトに分けている
+    final class CountdownClock: ObservableObject {
+        @Published fileprivate(set) var elapsed: Double? = 0
+    }
+
     private enum Phase {
         case ready
+        case countdown  // 試合開始のカウントダウン中（マレットだけ動かせる）
         case playing
         case goal       // ゴール後の演出中（GOAL! → スロー再生）
         case finished
@@ -47,6 +54,20 @@ final class GameController: ObservableObject {
     /// 再生し終わってから再開するまでの間
     static let replayHold: Double = 0.3
 
+    // MARK: 試合開始のカウントダウン
+
+    /// 順に出す数字と、1 つを出しておく時間
+    static let countdownNumbers = [3, 2, 1]
+    static let countdownStep: Double = 0.8
+    /// GO! を出す時刻（カウントダウン開始から）。同時にパックが中央に現れる
+    static var goTime: Double { Double(countdownNumbers.count) * countdownStep }
+    /// GO! からパックを送り出すまでの間（GO! の文字が消えきってから動かす）
+    static let launchDelay: Double = 0.8
+
+    let countdown = CountdownClock()
+    /// 最初にパックを送り出す向き。カウントダウン中に矢印で知らせる
+    let firstServeTowardBottom = Bool.random()
+
     private(set) var replayFrames: [GameEngine.Snapshot] = []
     private var goalElapsed: Double = 0
 
@@ -56,7 +77,9 @@ final class GameController: ObservableObject {
             + Self.replayHold
     }
 
-    var isRunning: Bool { phase == .playing && !isPaused }
+    /// 盤面を進めるか（カウントダウン中はマレットだけ動き、パックは中央で止まっている）
+    var isRunning: Bool { (phase == .playing || phase == .countdown) && !isPaused }
+    var isInCountdown: Bool { phase == .countdown }
     var isInGoalSequence: Bool { phase == .goal }
 
     init(cpu: CPUDifficulty? = nil, rules: MatchRules = MatchRules()) {
@@ -83,10 +106,33 @@ final class GameController: ObservableObject {
         }
     }
 
+    /// 画面が出たら呼ぶ：カウントダウンを始める
     func start() {
         guard phase == .ready else { return }
-        phase = .playing
-        engine.start()
+        phase = .countdown
+        countdown.elapsed = 0
+        SoundPlayer.shared.play(.countdown)
+    }
+
+    /// カウントダウン中に GameView から毎フレーム呼ぶ（一時停止中は呼ばない）
+    func advanceCountdown(by dt: Double) {
+        guard phase == .countdown, let before = countdown.elapsed else { return }
+        let now = before + dt
+        countdown.elapsed = now
+
+        // 次の数字・GO! に変わった瞬間に音を鳴らす
+        let count = Self.countdownNumbers.count
+        let stepBefore = Int(before / Self.countdownStep)
+        let stepNow = Int(now / Self.countdownStep)
+        if stepNow > stepBefore && stepNow <= count {
+            SoundPlayer.shared.play(stepNow < count ? .countdown : .go)
+        }
+
+        if now >= Self.goTime + Self.launchDelay {
+            countdown.elapsed = nil
+            phase = .playing
+            engine.start(towardBottom: firstServeTowardBottom)
+        }
     }
 
     func step() {

@@ -104,6 +104,10 @@ final class GameView: UIView {
             return
         }
 
+        if controller.isInCountdown {
+            controller.advanceCountdown(by: dt)
+        }
+
         accumulator += dt
         while accumulator >= GameEngine.timeStep {
             controller.step()
@@ -124,9 +128,21 @@ final class GameView: UIView {
                                                   : controller.engine.snapshot
         place(redLayer, at: current.red.position, radius: current.red.radius)
         place(blueLayer, at: current.blue.position, radius: current.blue.radius)
-        place(puckLayer, at: current.puck, radius: GameEngine.puckRadius)
+        let puck = puckAppearance()
+        puckLayer.opacity = puck.opacity
+        place(puckLayer, at: current.puck, radius: GameEngine.puckRadius * puck.scale)
         renderTrail(history: frames.dropLast(), head: current)
         CATransaction.commit()
+    }
+
+    /// カウントダウン中はパックを隠し、GO! で上から落ちてくるように大きめから縮めて出す
+    private func puckAppearance() -> (opacity: Float, scale: CGFloat) {
+        guard let t = controller.countdown.elapsed else { return (1, 1) }
+        let progress = (t - GameController.goTime) / 0.18
+        guard progress > 0 else { return (0, 1) }
+        let k = min(progress, 1)
+        let eased = 1 - pow(1 - k, 3)
+        return (Float(k), 1.8 - 0.8 * CGFloat(eased))
     }
 
     /// パックの軌跡。1 フレームに進んだ距離が大きいほど濃く、古いほど薄く小さく

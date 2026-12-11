@@ -71,6 +71,12 @@ struct GameScreen: View {
                         .position(space.point(Board.center.x, Board.center.y))
                 }
 
+                // 試合開始のカウントダウン（3・2・1 → GO!）
+                CountdownOverlay(clock: controller.countdown,
+                                 serveTowardBottom: controller.firstServeTowardBottom,
+                                 rotation: overlayRotation,
+                                 space: space)
+
                 // 名前（プレートの白い面）
                 PlayerNameLabel(name: player1, space: space)
                     .rotationEffect(.degrees(isCPUMatch ? 0 : 180))
