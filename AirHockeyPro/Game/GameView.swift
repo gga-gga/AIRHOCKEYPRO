@@ -89,6 +89,10 @@ final class GameView: UIView {
         guard let last = lastTimestamp else { return }
         let dt = min(now - last, 0.1)
 
+        if !controller.isPaused {
+            controller.advanceCallout(by: dt)
+        }
+
         // ゴール後の演出中は試合を止め、スロー再生を表示する
         if controller.isInGoalSequence {
             accumulator = 0

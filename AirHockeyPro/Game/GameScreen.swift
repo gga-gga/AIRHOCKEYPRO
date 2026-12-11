@@ -61,16 +61,6 @@ struct GameScreen: View {
                                       animatableData: CGFloat(controller.shakeCount)))
                 .animation(.linear(duration: 0.35), value: controller.shakeCount)
 
-                // スロー再生中は台を少し暗くする
-                if controller.isReplaying {
-                    Color.black.opacity(0.12)
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .allowsHitTesting(false)
-                    ReplayLabel(space: space)
-                        .rotationEffect(.degrees(overlayRotation))
-                        .position(space.point(Board.center.x, Board.center.y))
-                }
-
                 // 試合開始のカウントダウン（3・2・1 → GO!）
                 CountdownOverlay(clock: controller.countdown,
                                  serveTowardBottom: controller.firstServeTowardBottom,
@@ -89,13 +79,9 @@ struct GameScreen: View {
                            info: scoreInfo, space: space)
                     .position(space.point(sideColumnX, midY))
 
-                // GOAL! などの知らせ
-                if let banner = controller.banner {
-                    bannerView(banner, space: space)
-                        .rotationEffect(.degrees(overlayRotation))
-                        .position(space.point(Board.center.x, Board.center.y))
-                        .transition(.scale(scale: 0.4).combined(with: .opacity))
-                }
+                // GOAL!・延長戦・TIME UP の知らせと、ゴール後のスロー再生
+                CalloutOverlay(clock: controller.callout, player1: player1, player2: player2,
+                               rotation: overlayRotation, space: space)
 
                 // 中断ボタン（右上が上側、左下が下側のプレイヤー用）。CPU 対戦では CPU 側（上）は出さない
                 if !isCPUMatch {
@@ -118,7 +104,6 @@ struct GameScreen: View {
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
-            .animation(.spring(response: 0.35, dampingFraction: 0.6), value: controller.banner)
         }
         .ignoresSafeArea()
         .defersSystemGestures(on: .all)
@@ -134,21 +119,6 @@ struct GameScreen: View {
             if phase != .active {
                 controller.pause()
             }
-        }
-    }
-
-    @ViewBuilder
-    private func bannerView(_ banner: GameController.Banner, space: BoardSpace) -> some View {
-        switch banner {
-        case .goal(let player1Scored):
-            MatchBanner(title: "GOAL!",
-                        subtitle: player1Scored ? player1 : player2,
-                        color: player1Scored ? Palette.redLight : Palette.blueLight,
-                        space: space)
-        case .suddenDeath:
-            MatchBanner(title: "延長戦", subtitle: "次の 1 点で勝ち", color: .yellow, space: space)
-        case .timeUp:
-            MatchBanner(title: "TIME UP", subtitle: nil, color: .white, space: space)
         }
     }
 }

@@ -22,14 +22,7 @@ struct CountdownOverlay: View {
         if let t = clock.elapsed {
             content(t)
                 .frame(width: space.container.width, height: space.container.height, alignment: .topLeading)
-                // 白いプレイ面の内側だけに描く
-                .mask {
-                    RoundedRectangle(cornerRadius: space.length(43))
-                        .frame(width: space.length(Board.playRight - Board.playLeft),
-                               height: space.length(Board.playBottom - Board.playTop))
-                        .position(space.point((Board.playLeft + Board.playRight) / 2,
-                                              (Board.playTop + Board.playBottom) / 2))
-                }
+                .maskedToPlaySurface(space)
                 .allowsHitTesting(false)
         }
     }
@@ -43,7 +36,7 @@ struct CountdownOverlay: View {
         ZStack(alignment: .topLeading) {
             // 盤面を少し暗くする（GO! で 0.3 秒かけて戻す）
             Color.black
-                .opacity(t < goTime ? Self.dimOpacity : Self.dimOpacity * (1 - clamp((t - goTime) / 0.3)))
+                .opacity(t < goTime ? Self.dimOpacity : Self.dimOpacity * (1 - Ease.clamp((t - goTime) / 0.3)))
 
             if t < goTime {
                 let index = min(Int(t / step), GameController.countdownNumbers.count - 1)
@@ -73,8 +66,8 @@ struct CountdownOverlay: View {
                 .opacity(0.5 + 0.5 * sin(t * 9))
 
                 // 数字：大きく飛び出してから少し縮んで止まり、次の数字の直前に消える
-                let scale = 0.6 + 0.4 * easeOutBack(clamp(local / 0.22))
-                let alpha = clamp(local / 0.08) * (1 - clamp((local - step + 0.12) / 0.12))
+                let scale = 0.6 + 0.4 * Ease.outBack(Ease.clamp(local / 0.22))
+                let alpha = Ease.clamp(local / 0.08) * (1 - Ease.clamp((local - step + 0.12) / 0.12))
                 CenteredText(text: "\(GameController.countdownNumbers[index])",
                              font: AppFont.teko(size: space.length(200), weight: 600),
                              color: .white)
@@ -88,9 +81,9 @@ struct CountdownOverlay: View {
                 let local = t - goTime
 
                 // 衝撃の輪
-                let wave = clamp(local / 0.45)
+                let wave = Ease.clamp(local / 0.45)
                 if wave < 1 {
-                    let r = 40 + 260 * easeOutCubic(wave)
+                    let r = 40 + 260 * Ease.outCubic(wave)
                     Circle()
                         .stroke(Self.goColor, lineWidth: space.length(18 * (1 - wave)))
                         .frame(width: space.length(r * 2), height: space.length(r * 2))
@@ -99,7 +92,7 @@ struct CountdownOverlay: View {
                 }
 
                 // GO!：はじけるように出て、ふくらみながら 0.65 秒で消える
-                let alpha = 1 - clamp((local - 0.35) / 0.3)
+                let alpha = 1 - Ease.clamp((local - 0.35) / 0.3)
                 if alpha > 0 {
                     CenteredText(text: "GO!",
                                  font: AppFont.teko(size: space.length(200), weight: 600),
@@ -107,20 +100,13 @@ struct CountdownOverlay: View {
                         .fixedSize()
                         .shadow(color: .black.opacity(0.6), radius: space.length(4),
                                 x: space.length(3), y: space.length(3))
-                        .scaleEffect(0.5 + 0.7 * easeOutCubic(clamp(local / 0.5)))
+                        .scaleEffect(0.5 + 0.7 * Ease.outCubic(Ease.clamp(local / 0.5)))
                         .opacity(alpha)
                         .rotationEffect(.degrees(rotation))
                         .position(center)
                 }
             }
         }
-    }
-
-    private func clamp(_ v: Double) -> Double { min(max(v, 0), 1) }
-    private func easeOutCubic(_ x: Double) -> Double { 1 - pow(1 - x, 3) }
-    private func easeOutBack(_ x: Double) -> Double {
-        let c = 1.7
-        return 1 + (c + 1) * pow(x - 1, 3) + c * pow(x - 1, 2)
     }
 }
 

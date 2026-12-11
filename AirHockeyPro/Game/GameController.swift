@@ -10,6 +10,24 @@ final class GameController: ObservableObject {
         case timeUp
     }
 
+    /// GOAL! などの知らせ・スロー再生の表示に使う状態。毎フレーム変わるので、
+    /// 表示（CalloutOverlay）だけが見る別のオブジェクトに分けている。一時停止中は進まない
+    final class CalloutClock: ObservableObject {
+        /// いま出している知らせと、出してからの秒数
+        @Published fileprivate(set) var banner: Banner?
+        @Published fileprivate(set) var elapsed: Double = 0
+        /// 知らせを出しておく長さ（.infinity なら画面が変わるまで出したまま）
+        fileprivate(set) var duration: Double = .infinity
+        /// スロー再生中だけ値が入る
+        @Published fileprivate(set) var replay: Replay?
+    }
+
+    struct Replay: Equatable {
+        /// 再生の進み具合（0〜1）
+        var progress: Double
+        var player1Scored: Bool
+    }
+
     /// 試合開始のカウントダウン（3・2・1 → GO!）の経過秒数。カウントダウン中だけ値が入る。
     /// 毎フレーム変わるので、カウントダウンの表示だけが見る別のオブジェクトに分けている
     final class CountdownClock: ObservableObject {
@@ -30,8 +48,6 @@ final class GameController: ObservableObject {
     /// 時間制の残り秒数。先取点の試合なら nil
     @Published private(set) var remainingSeconds: Int?
     @Published private(set) var isSuddenDeath = false
-    @Published private(set) var banner: Banner?
-    @Published private(set) var isReplaying = false
     /// 増えるたびに画面が揺れる。強さは shakeStrength（0〜1）
     @Published private(set) var shakeCount = 0
     @Published private(set) var shakeStrength: CGFloat = 0
@@ -46,7 +62,9 @@ final class GameController: ObservableObject {
     // MARK: ゴール後の演出
 
     /// GOAL! を見せる時間（盤面はゴールの瞬間で止める）
-    static let goalBannerDuration: Double = 0.9
+    static let goalBannerDuration: Double = 1.1
+    /// 延長戦の知らせを出しておく時間（試合は止めない）
+    static let suddenDeathBannerDuration: Double = 1.8
     /// スロー再生するゴール直前の長さ（フレーム数。54 = 0.9 秒）
     static let replayFrameCount = 54
     /// スロー再生の遅さ（2.5 倍の時間をかけて再生）
@@ -65,6 +83,7 @@ final class GameController: ObservableObject {
     static let launchDelay: Double = 0.8
 
     let countdown = CountdownClock()
+    let callout = CalloutClock()
     /// 最初にパックを送り出す向き。カウントダウン中に矢印で知らせる
     let firstServeTowardBottom = Bool.random()
 
@@ -154,7 +173,7 @@ final class GameController: ObservableObject {
         SoundPlayer.shared.play(.point)
         score1 = s1
         score2 = s2
-        banner = .goal(player1Scored: player1Scored)
+        show(.goal(player1Scored: player1Scored), for: Self.goalBannerDuration)
         replayFrames = Array(engine.recentFrames.suffix(Self.replayFrameCount))
         goalElapsed = 0
         phase = .goal
@@ -166,10 +185,11 @@ final class GameController: ObservableObject {
         guard phase == .goal else { return }
         goalElapsed += dt
 
-        let replaying = goalElapsed >= Self.goalBannerDuration
-        if replaying && !isReplaying {
-            isReplaying = true
-            banner = nil
+        if goalElapsed >= Self.goalBannerDuration, !replayFrames.isEmpty,
+           case .goal(let player1Scored)? = lastGoalBanner {
+            let length = Double(replayFrames.count) * GameEngine.timeStep * Self.replaySlowdown
+            let progress = min((goalElapsed - Self.goalBannerDuration) / length, 1)
+            callout.replay = Replay(progress: progress, player1Scored: player1Scored)
         }
         if goalElapsed >= goalSequenceDuration {
             finishGoalSequence()
@@ -198,8 +218,11 @@ final class GameController: ObservableObject {
     }
 
     private func finishGoalSequence() {
-        isReplaying = false
-        banner = nil
+        // スロー再生を飛ばしたときに GOAL! が残らないように
+        if case .goal? = callout.banner {
+            callout.banner = nil
+        }
+        callout.replay = nil
         replayFrames = []
         if engine.isOver {
             finish(after: 0.3)
@@ -214,16 +237,32 @@ final class GameController: ObservableObject {
     private func handleTimeUp() {
         SoundPlayer.shared.play(.point)
         if engine.isOver {
-            banner = .timeUp
+            show(.timeUp, for: .infinity)
             finish(after: 1.5)
         } else {
             isSuddenDeath = true
-            banner = .suddenDeath
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
-                if self?.banner == .suddenDeath {
-                    self?.banner = nil
-                }
-            }
+            show(.suddenDeath, for: Self.suddenDeathBannerDuration)
+        }
+    }
+
+    // MARK: - 知らせ
+
+    /// 最後に出したゴールの知らせ（スロー再生の色に使う）
+    private var lastGoalBanner: Banner?
+
+    private func show(_ banner: Banner, for duration: Double) {
+        if case .goal = banner { lastGoalBanner = banner }
+        callout.duration = duration
+        callout.elapsed = 0
+        callout.banner = banner
+    }
+
+    /// GameView から毎フレーム呼ぶ（一時停止中は呼ばない）
+    func advanceCallout(by dt: Double) {
+        guard callout.banner != nil else { return }
+        callout.elapsed += dt
+        if callout.elapsed >= callout.duration {
+            callout.banner = nil
         }
     }
 

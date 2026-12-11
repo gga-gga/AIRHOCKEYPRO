@@ -165,61 +165,6 @@ struct LCDDigit: View {
     }
 }
 
-// MARK: - 画面中央の知らせ（GOAL! / 延長戦 / TIME UP）
-
-struct MatchBanner: View {
-    let title: String
-    let subtitle: String?
-    let color: Color
-    let space: BoardSpace
-
-    var body: some View {
-        VStack(spacing: space.length(4)) {
-            Text(title)
-                .font(.system(size: space.length(110), weight: .black).width(.condensed).italic())
-                .foregroundStyle(color)
-                .shadow(color: .black.opacity(0.7), radius: space.length(4), x: space.length(3), y: space.length(3))
-            if let subtitle {
-                Text(subtitle)
-                    .font(.system(size: space.length(32), weight: .bold).width(.condensed))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(width: space.length(520))
-        .padding(.vertical, space.length(18))
-        .background(
-            RoundedRectangle(cornerRadius: space.length(30))
-                .fill(.black.opacity(0.6))
-        )
-        .allowsHitTesting(false)
-    }
-}
-
-/// スロー再生中の表示
-struct ReplayLabel: View {
-    let space: BoardSpace
-
-    var body: some View {
-        HStack(spacing: space.length(10)) {
-            Circle().fill(Palette.redLight).frame(width: space.length(16), height: space.length(16))
-            Text("REPLAY")
-                .font(.system(size: space.length(34), weight: .black).width(.condensed).italic())
-            Text("タップでスキップ")
-                .font(.system(size: space.length(20), weight: .bold))
-                .opacity(0.8)
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, space.length(22))
-        .padding(.vertical, space.length(10))
-        .background(Capsule().fill(.black.opacity(0.6)))
-        .fixedSize()
-        .allowsHitTesting(false)
-    }
-}
-
 // MARK: - 画面の揺れ
 
 /// animatableData が 1 増えるあいだに 1 回、だんだん弱まりながら揺れる
