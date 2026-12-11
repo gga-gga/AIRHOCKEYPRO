@@ -42,6 +42,15 @@ enum CPUDifficulty: String, CaseIterable, Identifiable {
         }
     }
 
+    /// マレットの大きさをどれだけ使い分けるか（0 = 変えない、1 = 場面ごとの理想の大きさまで変える）
+    var sizeSkill: CGFloat {
+        switch self {
+        case .easy: return 0.3
+        case .normal: return 0.5
+        case .hard: return 0.8
+        }
+    }
+
     /// 向かってくるパックの行き先を予測して迎え撃つか（false だとパックの左右の位置を追うだけ）
     var predictsShots: Bool { self != .easy }
 
@@ -49,19 +58,30 @@ enum CPUDifficulty: String, CaseIterable, Identifiable {
     var predictionError: CGFloat {
         switch self {
         case .easy: return 0
-        case .normal: return 45
-        case .hard: return 25
+        case .normal: return 55
+        case .hard: return 36
         }
     }
 }
 
 /// CPU の思考。上側（赤・プレイヤー1）のマレットを動かす。
 ///
-/// 人の指と同じく「どこにマレットを置くか」を毎フレーム決めるだけ。
-/// このゲームでは打ち返す強さはマレットの大きさで決まり、動かす速さには関係しないので、
-/// 位置取りだけで攻守ができる。強さは移動の速さ・反応の遅れ・狙いのぶれで変える。
+/// 人の指と同じく「どこにマレットを置き、どの大きさにするか」を毎フレーム決める。
+/// このゲームでは打ち返す強さはマレットの大きさで決まり（小さいほど速い）、
+/// 動かす速さには関係しないので、位置取りと大きさの使い分けで攻守をする。
+/// 強さは移動の速さ・反応の遅れ・狙いのぶれ・大きさの使い分けの度合いで変える。
 struct CPUPlayer {
     let difficulty: CPUDifficulty
+
+    // 場面ごとの理想の大きさ（盤面座標の半径）
+    /// 迎え撃つとき・ゴール前で構えるとき：大きめで止めやすく
+    static let guardRadius: CGFloat = 40 * Board.unit
+    /// 自陣のパックを打ちにいくとき：最小にして速いシュート
+    static let shootRadius: CGFloat = GameEngine.minMalletRadius
+    /// 横に速く往復するパックを止めるとき：最大
+    static let catchRadius: CGFloat = GameEngine.maxMalletRadius
+    /// 1 フレームに変えられる大きさ（人のピンチと同じく少しずつ）
+    static let resizeSpeed: CGFloat = 0.5 * Board.unit
 
     /// 過去のパック位置（古い順）。reactionFrames ぶん遅れた位置を「見えている位置」とする
     private var history: [CGPoint] = []
@@ -73,8 +93,8 @@ struct CPUPlayer {
         self.difficulty = difficulty
     }
 
-    /// 次のフレームのマレット位置を返す
-    mutating func nextPosition(mallet: GameEngine.Mallet, puck actualPuck: CGPoint) -> CGPoint {
+    /// 次のフレームのマレット（位置と大きさ）を返す
+    mutating func nextMove(mallet: GameEngine.Mallet, puck actualPuck: CGPoint) -> GameEngine.Mallet {
         history.append(actualPuck)
         let keep = difficulty.reactionFrames + 2
         if history.count > keep {
@@ -92,8 +112,6 @@ struct CPUPlayer {
 
         let r = mallet.radius
         let pr = GameEngine.puckRadius
-        let minX = Board.wallLeft + r, maxX = Board.wallRight - r
-        let minY = Board.wallTop + r, maxY = Board.midY - Board.inactiveZone - r
 
         // パックが自陣に入るか、こちらへ向かってくるたびに、狙いと読みのずれを決め直す
         let inOwnHalf = puck.y < Board.midY
@@ -107,21 +125,35 @@ struct CPUPlayer {
         let interceptY = Board.wallTop + r + 70
         let speed = hypot(velocity.dx, velocity.dy)
         let target: CGPoint
+        let idealRadius: CGFloat
 
         if difficulty.predictsShots && velocity.dy < -1.5 * Board.unit && puck.y > interceptY {
             // 向かってくる：通り道で待ち構え、当たる角度で相手ゴールへ打ち返す
             target = interceptTarget(puck: puck, velocity: velocity, r: r, pr: pr, y: interceptY)
+            idealRadius = Self.guardRadius
         } else if inOwnHalf && velocity.dy < 3 * Board.unit {
             if abs(velocity.dx) > 2 * abs(velocity.dy) && speed > 4 * Board.unit {
                 // 横に速く往復している：通り道に立ち、少し奥側から当てて相手陣へ落とす
                 target = CGPoint(x: mallet.position.x, y: puck.y - (r + pr) * 0.6)
+                idealRadius = Self.catchRadius
             } else {
                 // 自陣でゆっくり動いている：回り込んで打つ
                 target = attackTarget(mallet: mallet.position, puck: puck, r: r, pr: pr)
+                idealRadius = Self.shootRadius
             }
         } else {
             target = defendTarget(puck: puck, velocity: velocity, r: r)
+            // 相手が打ってきそうなら構える大きさ、離れていくなら普段の大きさ
+            idealRadius = velocity.dy < 0 ? Self.guardRadius : GameEngine.initialMalletRadius
         }
+
+        // 大きさ：普段の大きさから理想の大きさへ、強さに応じた割合だけ近づける
+        let base = GameEngine.initialMalletRadius
+        let wanted = base + (idealRadius - base) * difficulty.sizeSkill
+        let newRadius = r + min(max(wanted - r, -Self.resizeSpeed), Self.resizeSpeed)
+
+        let minX = Board.wallLeft + newRadius, maxX = Board.wallRight - newRadius
+        let minY = Board.wallTop + newRadius, maxY = Board.midY - Board.inactiveZone - newRadius
 
         // 1 フレームに動ける距離までしか動かない
         var dx = target.x - mallet.position.x
@@ -132,8 +164,9 @@ struct CPUPlayer {
             dx *= maxStep / dist
             dy *= maxStep / dist
         }
-        return CGPoint(x: min(max(mallet.position.x + dx, minX), maxX),
-                       y: min(max(mallet.position.y + dy, minY), maxY))
+        let position = CGPoint(x: min(max(mallet.position.x + dx, minX), maxX),
+                               y: min(max(mallet.position.y + dy, minY), maxY))
+        return GameEngine.Mallet(position: position, radius: newRadius)
     }
 
     /// 攻め：パックの奥（自分のゴール側）に回り込み、相手ゴールへ向けて打ち抜く

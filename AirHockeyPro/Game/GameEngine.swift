@@ -147,7 +147,7 @@ final class GameEngine {
         guard !isOver else { return }
 
         if cpu != nil {
-            red.position = cpu!.nextPosition(mallet: red, puck: puck)
+            red = cpu!.nextMove(mallet: red, puck: puck)
         } else {
             updateMallet(&red, control: &player1,
                          minY: Board.wallTop, maxY: Board.midY - Board.inactiveZone)
