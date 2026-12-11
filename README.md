@@ -21,6 +21,7 @@ Android 版（`app/src/main`）を SwiftUI + UIKit で iPad 向けに作り直�
 | `Game/GameHUD.swift` | 得点（7 セグメント表示）・名前・中断ボタン |
 | `Game/GameView.swift` | GameView（マレット・パックの描画・マルチタッチ） |
 | `Game/GameEngine.swift` | GameView（移動・当たり判定・ゴール判定） |
+| `Game/CPUPlayer.swift` | CPU 対戦の思考（Android 版にはない新機能） |
 | `Screens/ResultView.swift` | ResultActivity |
 | `Screens/HistoryView.swift` | HistoryActivity / HistoryAdapter |
 | `Common/HistoryStore.swift` | HistoryManager（UserDefaults に直近 5 試合） |
@@ -35,6 +36,11 @@ Android 版（`app/src/main`）を SwiftUI + UIKit で iPad 向けに作り直�
 Android 版と同じく、各プレイヤーは自陣で **2 本指** を置いてマレットを操作します
 （2 本指の中点に移動、指の間隔でマレットの大きさが変わる）。
 1 本指でも動かしたい場合は `GameEngine.requiresTwoFingers` を `false` にしてください。
+
+## CPU 対戦
+タイトル画面で「CPU対戦」を選ぶと、上側（赤）を CPU が操作し、人は下側（青）で遊びます。
+強さは「かんたん／ふつう／むずかしい」の 3 段階で、`CPUDifficulty` の値
+（マレットの移動の速さ・反応の遅れ・狙いのぶれ・行き先の読みのずれ）で調整できます。
 
 ## Android 版からの変更点
 - 60/120Hz の画面でも速さが変わらないよう、ロジックは 1/60 秒刻みで進行

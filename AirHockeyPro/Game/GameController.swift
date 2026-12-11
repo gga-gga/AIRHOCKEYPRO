@@ -6,7 +6,7 @@ final class GameController: ObservableObject {
     @Published private(set) var score2 = 0
     @Published private(set) var isPaused = false
 
-    let engine = GameEngine()
+    let engine: GameEngine
 
     /// 試合終了時に呼ばれる（スコア1, スコア2）
     var onFinish: ((Int, Int) -> Void)?
@@ -16,7 +16,8 @@ final class GameController: ObservableObject {
 
     var isRunning: Bool { isStarted && !isPaused && !isFinished }
 
-    init() {
+    init(cpu: CPUDifficulty? = nil) {
+        engine = GameEngine(cpu: cpu)
         engine.onWallBounce = { SoundPlayer.shared.play(.wallBounce) }
         engine.onMalletHit = { SoundPlayer.shared.play(.malletBounce) }
         engine.onGoal = { [weak self] s1, s2 in

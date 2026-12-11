@@ -62,6 +62,10 @@ final class GameEngine {
     private var redWasTouching = false
     private var blueWasTouching = false
 
+    /// CPU 対戦のときは上側（赤）を CPU が動かす。nil なら 2 人対戦
+    private var cpu: CPUPlayer?
+    var isCPUMatch: Bool { cpu != nil }
+
     // MARK: - イベント
 
     var onWallBounce: (() -> Void)?
@@ -69,7 +73,8 @@ final class GameEngine {
     var onGoal: ((_ score1: Int, _ score2: Int) -> Void)?
     var onGameOver: ((_ score1: Int, _ score2: Int) -> Void)?
 
-    init() {
+    init(cpu difficulty: CPUDifficulty? = nil) {
+        cpu = difficulty.map { CPUPlayer(difficulty: $0) }
         let centerX = (Board.wallLeft + Board.wallRight) / 2
         red = Mallet(position: CGPoint(x: centerX, y: (Board.wallTop + Board.midY) / 2),
                      radius: Self.initialMalletRadius)
@@ -86,6 +91,8 @@ final class GameEngine {
 
     func touchBegan(id: ObjectIdentifier, at p: CGPoint) {
         if p.y < Board.midY - Board.inactiveZone {
+            // CPU 対戦では上側は CPU が動かすので指は無視
+            guard cpu == nil else { return }
             assign(&player1, id: id, point: p)
         } else if p.y > Board.midY + Board.inactiveZone {
             assign(&player2, id: id, point: p)
@@ -139,8 +146,12 @@ final class GameEngine {
     func step() {
         guard !isOver else { return }
 
-        updateMallet(&red, control: &player1,
-                     minY: Board.wallTop, maxY: Board.midY - Board.inactiveZone)
+        if cpu != nil {
+            red.position = cpu!.nextPosition(mallet: red, puck: puck)
+        } else {
+            updateMallet(&red, control: &player1,
+                         minY: Board.wallTop, maxY: Board.midY - Board.inactiveZone)
+        }
         updateMallet(&blue, control: &player2,
                      minY: Board.midY + Board.inactiveZone, maxY: Board.wallBottom)
 

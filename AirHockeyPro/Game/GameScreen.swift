@@ -7,10 +7,25 @@ import SwiftUI
 struct GameScreen: View {
     let player1: String
     let player2: String
+    /// CPU 対戦のときの CPU の強さ（上側・赤が CPU）。nil なら 2 人対戦
+    let cpu: CPUDifficulty?
     let onFinish: (MatchResult) -> Void
     let onExit: () -> Void
 
-    @StateObject private var controller = GameController()
+    @StateObject private var controller: GameController
+
+    init(player1: String, player2: String, cpu: CPUDifficulty?,
+         onFinish: @escaping (MatchResult) -> Void, onExit: @escaping () -> Void) {
+        self.player1 = player1
+        self.player2 = player2
+        self.cpu = cpu
+        self.onFinish = onFinish
+        self.onExit = onExit
+        _controller = StateObject(wrappedValue: GameController(cpu: cpu))
+    }
+
+    /// CPU 対戦では人は下側の 1 人だけなので、上側の表示も下から読める向きにする
+    private var isCPUMatch: Bool { cpu != nil }
     @Environment(\.scenePhase) private var scenePhase
 
     // 左側の操作列（中断ボタン・得点・中断ボタン）の位置（盤面座標）
@@ -31,7 +46,7 @@ struct GameScreen: View {
 
                 // 名前（プレートの白い面）
                 PlayerNameLabel(name: player1, space: space)
-                    .rotationEffect(.degrees(180))
+                    .rotationEffect(.degrees(isCPUMatch ? 0 : 180))
                     .position(space.point(Board.center.x, 182.5))
                 PlayerNameLabel(name: player2, space: space)
                     .position(space.point(Board.center.x, 2 * midY - 182.5))
@@ -40,10 +55,12 @@ struct GameScreen: View {
                 ScoreBoard(score1: controller.score1, score2: controller.score2, space: space)
                     .position(space.point(sideColumnX, midY))
 
-                // 中断ボタン（得点の上下）
-                PauseCircleButton(space: space) { controller.pause() }
-                    .position(space.point(sideColumnX, midY - pauseButtonOffset))
-                    .disabled(controller.isPaused)
+                // 中断ボタン（得点の上下）。CPU 対戦では CPU 側（上）のボタンは出さない
+                if !isCPUMatch {
+                    PauseCircleButton(space: space) { controller.pause() }
+                        .position(space.point(sideColumnX, midY - pauseButtonOffset))
+                        .disabled(controller.isPaused)
+                }
                 PauseCircleButton(space: space) { controller.pause() }
                     .position(space.point(sideColumnX, midY + pauseButtonOffset))
                     .disabled(controller.isPaused)
@@ -54,7 +71,8 @@ struct GameScreen: View {
                     PauseMenu(space: space,
                               onResume: { controller.resume() },
                               onExit: onExit)
-                        .rotationEffect(.degrees(90)) // 両プレイヤーから読めるよう横向き
+                        // 2 人対戦では両プレイヤーから読めるよう横向き。CPU 対戦では人の向き
+                        .rotationEffect(.degrees(isCPUMatch ? 0 : 90))
                         .position(space.containerCenter)
                 }
             }
