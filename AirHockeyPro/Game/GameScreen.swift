@@ -30,8 +30,9 @@ struct GameScreen: View {
     private var isCPUMatch: Bool { cpu != nil }
     @Environment(\.scenePhase) private var scenePhase
 
-    /// 2 人対戦では両プレイヤーから読めるよう横向き。CPU 対戦では人の向き
-    private var overlayRotation: Double { isCPUMatch ? 0 : 90 }
+    /// 2 人対戦では両プレイヤーから読めるよう横向き（得点の数字と同じく反時計回りに 90°）。
+    /// CPU 対戦では人の向き
+    private var overlayRotation: Double { isCPUMatch ? 0 : -90 }
 
     // 得点の列の位置（盤面座標）
     private let sideColumnX: CGFloat = 64.5

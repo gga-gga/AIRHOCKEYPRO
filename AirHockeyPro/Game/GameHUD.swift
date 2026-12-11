@@ -26,6 +26,10 @@ struct ScoreBoard: View {
     private static let boxWidth: CGFloat = 62
     private static let labelWidth: CGFloat = size.width - padding * 2 - boxWidth
 
+    /// ラベルの欄（幅 labelWidth、内側の余白の右）の中央から、
+    /// カプセルの外側の縁〜白い枠の黒い帯の中央までのずれ
+    private static let labelStripCenterOffset: CGFloat = -padding / 2
+
     /// 情報欄の高さ（残り時間は 4 桁ぶん長い）
     private var infoHeight: CGFloat {
         switch info {
@@ -70,17 +74,15 @@ struct ScoreBoard: View {
 
     private var infoRow: some View {
         HStack(spacing: 0) {
-            // 寝かせる前の長さを情報欄の高さに収め、長いラベルは文字を縮める
-            Text(label)
-                .font(.system(size: space.length(26), weight: .bold).width(.condensed))
-                .foregroundStyle(.white)
+            // 寝かせる前の長さを情報欄の高さに収め、長いラベルは文字を縮める。
+            // 位置は黒い縁の外側から白い枠までの黒い帯の中央
+            CenteredText(text: label, font: AppFont.teko(size: space.length(30)), color: .white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-                .frame(width: space.length(infoHeight - 10), height: space.length(30))
+                .frame(width: space.length(infoHeight - 10), height: space.length(44))
                 .rotationEffect(.degrees(-90))
                 .frame(width: space.length(Self.labelWidth))
-                // デザインでは黒い縁にかかる位置
-                .offset(x: space.length(-6))
+                .offset(x: space.length(Self.labelStripCenterOffset))
 
             RoundedRectangle(cornerRadius: space.length(7))
                 .fill(.white)
@@ -103,13 +105,11 @@ struct ScoreBoard: View {
         let gap: CGFloat = 2.5
         switch info {
         case .points(let target):
-            // 得点の 7 セグと見分けやすいよう、先取点は太い文字で出す
-            Text("\(target)")
-                .font(.system(size: space.length(48), weight: .heavy).width(.condensed))
-                .foregroundStyle(.black)
+            // 得点の 7 セグと見分けやすいよう、先取点は太い文字で出す（白い枠の中央）
+            CenteredText(text: "\(target)", font: AppFont.teko(size: space.length(64), weight: 600))
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-                .frame(width: space.length(60), height: space.length(52))
+                .frame(width: space.length(62), height: space.length(92))
                 .rotationEffect(.degrees(-90))
 
         case .countdown(let seconds, let overtime):
@@ -367,12 +367,11 @@ struct PlayerNameLabel: View {
     let space: BoardSpace
 
     var body: some View {
-        Text(name)
-            .font(.system(size: space.length(40), weight: .bold).width(.condensed))
-            .foregroundStyle(Palette.nameText)
+        // プレートの白い面の中央にそろえる
+        CenteredText(text: name, font: AppFont.teko(size: space.length(48)), color: Palette.nameText)
             .lineLimit(1)
             .minimumScaleFactor(0.4)
-            .frame(width: space.length(290), height: space.length(56))
+            .frame(width: space.length(290), height: space.length(80))
             .allowsHitTesting(false)
     }
 }

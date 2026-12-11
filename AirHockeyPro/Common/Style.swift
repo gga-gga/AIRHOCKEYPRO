@@ -1,9 +1,43 @@
 import CoreText
 import SwiftUI
+import UIKit
 
 enum AppFont {
     /// Android 版 assets/fonts/Rakkas-Regular.ttf
     static let rakkas = "Rakkas-Regular"
+
+    /// Teko（Resources/Fonts/Teko-Variable.ttf。Google Fonts・SIL Open Font License）。
+    /// 太さを 300〜700 で選べる可変フォント。日本語の文字は iPad の標準フォントで表示される
+    static func teko(size: CGFloat, weight: CGFloat = 500) -> UIFont {
+        let weightAxis = 0x7767_6874   // 'wght'
+        let descriptor = UIFontDescriptor(fontAttributes: [
+            .name: "Teko-Light",
+            UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [weightAxis: weight],
+        ])
+        return UIFont(descriptor: descriptor, size: size)
+    }
+}
+
+/// 英大文字・数字の見た目の上下中央を、枠の中央にそろえた文字。
+/// Teko は文字が行の高さの中で上寄りに描かれるので、そのぶん下へずらす
+struct CenteredText: View {
+    let text: String
+    let font: UIFont
+    var color: Color = .black
+
+    /// 大文字の高さの中央が、行の高さの中央からどれだけ上にあるか
+    private var capCenterOffset: CGFloat {
+        let lineHeight = font.ascender - font.descender
+        let capCenterFromTop = font.ascender - font.capHeight / 2
+        return lineHeight / 2 - capCenterFromTop
+    }
+
+    var body: some View {
+        Text(text)
+            .font(Font(font as CTFont))
+            .foregroundStyle(color)
+            .offset(y: capCenterOffset)
+    }
 }
 
 enum FontRegistry {
