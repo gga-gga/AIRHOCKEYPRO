@@ -1,0 +1,292 @@
+import CoreGraphics
+import Foundation
+
+/// ゲームロジック（Android 版 GameView の update / onTouchEvent / 当たり判定 / ゴール判定）。
+/// 描画とは独立しており、座標はすべて盤面座標（Board 参照）。
+/// 1 回の step() が Android 版の 1 フレーム（60fps）に相当する。
+final class GameEngine {
+    static let timeStep: Double = 1.0 / 60.0
+
+    // MARK: - 調整値（Android 版の px 値の 1/2）
+
+    static let winningScore = 10
+
+    static let puckRadius: CGFloat = 10            // 20px
+    static let initialMalletRadius: CGFloat = 25   // 50px
+    static let minMalletRadius: CGFloat = 20       // 40px
+    static let maxMalletRadius: CGFloat = 50       // 100px
+
+    static let resetPuckSpeed: CGFloat = 2.5       // 5px / frame
+    static let normalPuckSpeed: CGFloat = 10       // 20px / frame
+    static let minPuckSpeed: CGFloat = 5           // 10px / frame
+    static let maxPuckSpeed: CGFloat = 35          // 70px / frame
+
+    /// true: Android 版と同じく 2 本指でマレットを操作（中点で移動・ピンチで大きさ変更）。
+    /// false にすると 1 本指でも移動できる（2 本指ならピンチも可）。
+    static let requiresTwoFingers = true
+
+    // MARK: - 状態
+
+    struct Mallet {
+        var position: CGPoint
+        var radius: CGFloat
+    }
+
+    private struct TrackedTouch {
+        let id: ObjectIdentifier
+        var point: CGPoint
+    }
+
+    /// プレイヤー 1 人ぶんの指の状態（最大 2 本）
+    private struct Control {
+        var first: TrackedTouch?
+        var second: TrackedTouch?
+        var lastPinchDistance: CGFloat?
+    }
+
+    private(set) var red: Mallet    // プレイヤー1（上）
+    private(set) var blue: Mallet   // プレイヤー2（下）
+    private(set) var puck = Board.center
+    private var velocity = CGVector.zero
+    private var isPuckMoving = false
+
+    private(set) var score1 = 0
+    private(set) var score2 = 0
+    private(set) var isOver = false
+
+    private var player1 = Control()
+    private var player2 = Control()
+
+    private var redWasTouching = false
+    private var blueWasTouching = false
+
+    // MARK: - イベント
+
+    var onWallBounce: (() -> Void)?
+    var onMalletHit: (() -> Void)?
+    var onGoal: ((_ score1: Int, _ score2: Int) -> Void)?
+    var onGameOver: ((_ score1: Int, _ score2: Int) -> Void)?
+
+    init() {
+        let centerX = (Board.wallLeft + Board.wallRight) / 2
+        red = Mallet(position: CGPoint(x: centerX, y: (Board.wallTop + Board.midY) / 2),
+                     radius: Self.initialMalletRadius)
+        blue = Mallet(position: CGPoint(x: centerX, y: (Board.midY + Board.wallBottom) / 2),
+                      radius: Self.initialMalletRadius)
+    }
+
+    /// ゲーム開始：ランダムな方向にパックを送り出す
+    func start() {
+        resetPuck(towardBottom: Bool.random())
+    }
+
+    // MARK: - タッチ
+
+    func touchBegan(id: ObjectIdentifier, at p: CGPoint) {
+        if p.y < Board.midY - Board.inactiveZone {
+            assign(&player1, id: id, point: p)
+        } else if p.y > Board.midY + Board.inactiveZone {
+            assign(&player2, id: id, point: p)
+        }
+    }
+
+    func touchMoved(id: ObjectIdentifier, to p: CGPoint) {
+        move(&player1, id: id, point: p)
+        move(&player2, id: id, point: p)
+    }
+
+    func touchEnded(id: ObjectIdentifier) {
+        release(&player1, id: id)
+        release(&player2, id: id)
+    }
+
+    private func assign(_ c: inout Control, id: ObjectIdentifier, point: CGPoint) {
+        if c.first == nil {
+            c.first = TrackedTouch(id: id, point: point)
+        } else if c.second == nil {
+            c.second = TrackedTouch(id: id, point: point)
+        } else {
+            return
+        }
+        // 2 本揃った時点の指の間隔を基準にする
+        if let a = c.first?.point, let b = c.second?.point {
+            c.lastPinchDistance = distance(a, b)
+        }
+    }
+
+    private func move(_ c: inout Control, id: ObjectIdentifier, point: CGPoint) {
+        if c.first?.id == id {
+            c.first?.point = point
+        } else if c.second?.id == id {
+            c.second?.point = point
+        }
+    }
+
+    private func release(_ c: inout Control, id: ObjectIdentifier) {
+        if c.first?.id == id {
+            c.first = nil
+            c.lastPinchDistance = nil
+        } else if c.second?.id == id {
+            c.second = nil
+            c.lastPinchDistance = nil
+        }
+    }
+
+    // MARK: - 更新
+
+    func step() {
+        guard !isOver else { return }
+
+        updateMallet(&red, control: &player1,
+                     minY: Board.wallTop, maxY: Board.midY - Board.inactiveZone)
+        updateMallet(&blue, control: &player2,
+                     minY: Board.midY + Board.inactiveZone, maxY: Board.wallBottom)
+
+        guard isPuckMoving else { return }
+
+        // 高速時のすり抜けを防ぐため、1 フレームの移動を細かく分けて判定する
+        let speed = hypot(velocity.dx, velocity.dy)
+        let substeps = max(1, Int((speed / Self.puckRadius).rounded(.up)))
+        var redTouching = false
+        var blueTouching = false
+
+        for _ in 0..<substeps {
+            puck.x += velocity.dx / CGFloat(substeps)
+            puck.y += velocity.dy / CGFloat(substeps)
+
+            if resolveWallsAndGoals() {
+                redWasTouching = false
+                blueWasTouching = false
+                return
+            }
+
+            if collide(with: red, fallbackAngle: .pi / 2) { redTouching = true }
+            if collide(with: blue, fallbackAngle: -.pi / 2) { blueTouching = true }
+        }
+
+        // 触れ始めた瞬間だけ音を鳴らす
+        if (redTouching && !redWasTouching) || (blueTouching && !blueWasTouching) {
+            onMalletHit?()
+        }
+        redWasTouching = redTouching
+        blueWasTouching = blueTouching
+    }
+
+    private func updateMallet(_ m: inout Mallet, control c: inout Control, minY: CGFloat, maxY: CGFloat) {
+        let target: CGPoint
+
+        if let a = c.first?.point, let b = c.second?.point {
+            target = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+
+            // ピンチでマレットの大きさを変える
+            let current = distance(a, b)
+            if let last = c.lastPinchDistance, last > 0 {
+                m.radius = clamp(m.radius * current / last, Self.minMalletRadius, Self.maxMalletRadius)
+            }
+            c.lastPinchDistance = current
+        } else if !Self.requiresTwoFingers, let a = (c.first ?? c.second)?.point {
+            target = a
+        } else {
+            return
+        }
+
+        let r = m.radius
+        m.position.x = clamp(target.x, Board.wallLeft + r, Board.wallRight - r)
+        m.position.y = clamp(target.y, minY + r, maxY - r)
+    }
+
+    /// 壁での反射とゴール判定。ゴールが決まったら true
+    private func resolveWallsAndGoals() -> Bool {
+        let r = Self.puckRadius
+
+        if puck.x - r < Board.wallLeft {
+            puck.x = Board.wallLeft + r
+            velocity.dx = abs(velocity.dx)
+            onWallBounce?()
+        } else if puck.x + r > Board.wallRight {
+            puck.x = Board.wallRight - r
+            velocity.dx = -abs(velocity.dx)
+            onWallBounce?()
+        }
+
+        if puck.y - r < Board.wallTop {
+            return checkGoal(top: true)
+        } else if puck.y + r > Board.wallBottom {
+            return checkGoal(top: false)
+        }
+        return false
+    }
+
+    /// 上下の壁に当たったときのゴール判定（壁を 4 分割した真ん中 2 区画がゴール）
+    private func checkGoal(top: Bool) -> Bool {
+        let width = Board.wallRight - Board.wallLeft
+        let goalLeft = Board.wallLeft + width / 4
+        let goalRight = goalLeft + width / 2
+
+        if puck.x > goalLeft && puck.x < goalRight {
+            if top {
+                score2 += 1   // 上のゴールに入った → プレイヤー2の得点
+            } else {
+                score1 += 1   // 下のゴールに入った → プレイヤー1の得点
+            }
+            onGoal?(score1, score2)
+
+            if score1 >= Self.winningScore || score2 >= Self.winningScore {
+                isOver = true
+                isPuckMoving = false
+                onGameOver?(score1, score2)
+            } else {
+                // 失点した側へゆっくり送り出す
+                resetPuck(towardBottom: !top)
+            }
+            return true
+        }
+
+        // ゴール範囲外なら反射
+        let r = Self.puckRadius
+        if top {
+            puck.y = Board.wallTop + r
+            velocity.dy = abs(velocity.dy)
+        } else {
+            puck.y = Board.wallBottom - r
+            velocity.dy = -abs(velocity.dy)
+        }
+        onWallBounce?()
+        return false
+    }
+
+    /// マレットとパックの当たり判定。小さいマレットほど速く打ち返す
+    private func collide(with m: Mallet, fallbackAngle: CGFloat) -> Bool {
+        let dx = puck.x - m.position.x
+        let dy = puck.y - m.position.y
+        let dist = hypot(dx, dy)
+        let minDist = m.radius + Self.puckRadius
+        guard dist < minDist else { return false }
+
+        let angle = dist > 0 ? atan2(dy, dx) : fallbackAngle
+        let speedFactor = Self.maxMalletRadius / m.radius
+        let speed = clamp(Self.normalPuckSpeed * speedFactor, Self.minPuckSpeed, Self.maxPuckSpeed)
+
+        velocity = CGVector(dx: speed * cos(angle), dy: speed * sin(angle))
+        // めり込んだままにならないようマレットの外側へ押し出す
+        puck = CGPoint(x: m.position.x + cos(angle) * minDist,
+                       y: m.position.y + sin(angle) * minDist)
+        return true
+    }
+
+    private func resetPuck(towardBottom: Bool) {
+        puck = Board.center
+        velocity = CGVector(dx: 0, dy: towardBottom ? Self.resetPuckSpeed : -Self.resetPuckSpeed)
+        isPuckMoving = true
+    }
+
+    // MARK: - Utility
+
+    private func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
+        hypot(b.x - a.x, b.y - a.y)
+    }
+
+    private func clamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat {
+        max(lo, min(v, hi))
+    }
+}

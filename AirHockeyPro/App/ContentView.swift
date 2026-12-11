@@ -1,0 +1,52 @@
+import SwiftUI
+
+/// 1試合の結果
+struct MatchResult: Equatable {
+    let player1: String
+    let player2: String
+    let score1: Int
+    let score2: Int
+}
+
+/// 画面遷移（Android 版の各 Activity に相当）
+enum Screen: Equatable {
+    case menu                                   // MainActivity
+    case game(player1: String, player2: String) // GameActivity
+    case result(MatchResult)                    // ResultActivity
+    case history                                // HistoryActivity
+}
+
+struct ContentView: View {
+    @State private var screen: Screen = .menu
+
+    var body: some View {
+        Group {
+            switch screen {
+            case .menu:
+                MenuView(
+                    onStart: { p1, p2 in screen = .game(player1: p1, player2: p2) },
+                    onShowHistory: { screen = .history }
+                )
+
+            case let .game(p1, p2):
+                GameScreen(
+                    player1: p1,
+                    player2: p2,
+                    onFinish: { result in
+                        HistoryStore.add(result)
+                        screen = .result(result)
+                    },
+                    onExit: { screen = .menu }
+                )
+
+            case let .result(result):
+                ResultView(result: result, onBack: { screen = .menu })
+
+            case .history:
+                HistoryView(onBack: { screen = .menu })
+            }
+        }
+        .statusBarHidden()
+        .preferredColorScheme(.light)
+    }
+}
