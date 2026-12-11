@@ -9,6 +9,13 @@ final class GameView: UIView {
     private let redLayer = CALayer()
     private let blueLayer = CALayer()
     private let puckLayer = CALayer()
+    /// パックの軌跡（新しい順）。速いときだけ見える
+    private let trailLayers: [CALayer] = (0..<8).map { _ in CALayer() }
+
+    // 軌跡の色：最後に打った側の明るい色。まだ誰も打っていなければ灰色
+    private static let redTrail = UIColor(red: 1, green: 0, blue: 0, alpha: 1).cgColor
+    private static let blueTrail = UIColor(red: 0, green: 0xB0 / 255, blue: 0xF0 / 255, alpha: 1).cgColor
+    private static let neutralTrail = UIColor(white: 0x59 / 255, alpha: 1).cgColor
 
     private var displayLink: CADisplayLink?
     private var lastTimestamp: CFTimeInterval?
@@ -25,6 +32,10 @@ final class GameView: UIView {
         let red = UIColor(red: 0xC0 / 255, green: 0, blue: 0, alpha: 1)
         let blue = UIColor(red: 0x15 / 255, green: 0x60 / 255, blue: 0x82 / 255, alpha: 1)
         let puck = UIColor(white: 0x59 / 255, alpha: 1)
+        for trail in trailLayers {
+            trail.opacity = 0
+            layer.addSublayer(trail)
+        }
         for (piece, color) in [(redLayer, red), (blueLayer, blue), (puckLayer, puck)] {
             piece.backgroundColor = color.cgColor
             piece.borderColor = UIColor.black.cgColor
@@ -75,12 +86,25 @@ final class GameView: UIView {
         let now = link.timestamp
         defer { lastTimestamp = now }
 
-        guard controller.isRunning, let last = lastTimestamp else {
+        guard let last = lastTimestamp else { return }
+        let dt = min(now - last, 0.1)
+
+        // ゴール後の演出中は試合を止め、スロー再生を表示する
+        if controller.isInGoalSequence {
+            accumulator = 0
+            if !controller.isPaused {
+                controller.advanceGoalSequence(by: dt)
+            }
+            render()
+            return
+        }
+
+        guard controller.isRunning else {
             accumulator = 0
             return
         }
 
-        accumulator += min(now - last, 0.1)
+        accumulator += dt
         while accumulator >= GameEngine.timeStep {
             controller.step()
             accumulator -= GameEngine.timeStep
@@ -95,11 +119,46 @@ final class GameView: UIView {
         guard space.scale > 0 else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let engine = controller.engine
-        place(redLayer, at: engine.red.position, radius: engine.red.radius)
-        place(blueLayer, at: engine.blue.position, radius: engine.blue.radius)
-        place(puckLayer, at: engine.puck, radius: GameEngine.puckRadius)
+        let frames = controller.displayedFrames
+        let current = controller.isInGoalSequence ? (frames.last ?? controller.engine.snapshot)
+                                                  : controller.engine.snapshot
+        place(redLayer, at: current.red.position, radius: current.red.radius)
+        place(blueLayer, at: current.blue.position, radius: current.blue.radius)
+        place(puckLayer, at: current.puck, radius: GameEngine.puckRadius)
+        renderTrail(history: frames.dropLast(), head: current)
         CATransaction.commit()
+    }
+
+    /// パックの軌跡。1 フレームに進んだ距離が大きいほど濃く、古いほど薄く小さく
+    private func renderTrail(history: ArraySlice<GameEngine.Snapshot>, head: GameEngine.Snapshot) {
+        let points = history.suffix(trailLayers.count).map(\.puck) + [head.puck]   // 古い順
+        let color: CGColor
+        switch head.lastHitTop {
+        case true?: color = Self.redTrail
+        case false?: color = Self.blueTrail
+        case nil: color = Self.neutralTrail
+        }
+
+        for (i, trail) in trailLayers.enumerated() {
+            let index = points.count - 2 - i
+            guard index >= 0 else {
+                trail.opacity = 0
+                continue
+            }
+            let p = points[index]
+            let next = points[index + 1]
+            let speed = hypot(next.x - p.x, next.y - p.y)
+            // 普段の速さ（10）くらいから見え始め、最高速（25）付近で最も濃い
+            let strength = min(max((speed - 9 * Board.unit) / (16 * Board.unit), 0), 1)
+            let fade = 1 - CGFloat(i + 1) / CGFloat(trailLayers.count + 1)
+            trail.opacity = Float(0.55 * strength * fade)
+
+            let r = space.length(GameEngine.puckRadius * (0.95 - 0.5 * CGFloat(i) / CGFloat(trailLayers.count)))
+            trail.backgroundColor = color
+            trail.bounds = CGRect(x: 0, y: 0, width: r * 2, height: r * 2)
+            trail.position = space.point(p)
+            trail.cornerRadius = r
+        }
     }
 
     private func place(_ piece: CALayer, at center: CGPoint, radius: CGFloat) {
@@ -113,6 +172,7 @@ final class GameView: UIView {
     // MARK: - タッチ
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        controller.skipReplay()
         for touch in touches {
             controller.engine.touchBegan(id: ObjectIdentifier(touch),
                                          at: space.boardPoint(touch.location(in: self)))

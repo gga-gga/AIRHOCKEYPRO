@@ -9,27 +9,33 @@ struct GameScreen: View {
     let player2: String
     /// CPU 対戦のときの CPU の強さ（上側・赤が CPU）。nil なら 2 人対戦
     let cpu: CPUDifficulty?
+    let rules: MatchRules
     let onFinish: (MatchResult) -> Void
     let onExit: () -> Void
 
     @StateObject private var controller: GameController
 
-    init(player1: String, player2: String, cpu: CPUDifficulty?,
+    init(player1: String, player2: String, cpu: CPUDifficulty?, rules: MatchRules,
          onFinish: @escaping (MatchResult) -> Void, onExit: @escaping () -> Void) {
         self.player1 = player1
         self.player2 = player2
         self.cpu = cpu
+        self.rules = rules
         self.onFinish = onFinish
         self.onExit = onExit
-        _controller = StateObject(wrappedValue: GameController(cpu: cpu))
+        _controller = StateObject(wrappedValue: GameController(cpu: cpu, rules: rules))
     }
 
     /// CPU 対戦では人は下側の 1 人だけなので、上側の表示も下から読める向きにする
     private var isCPUMatch: Bool { cpu != nil }
     @Environment(\.scenePhase) private var scenePhase
 
-    // 左側の操作列（中断ボタン・得点・中断ボタン）の位置（盤面座標）
+    /// 2 人対戦では両プレイヤーから読めるよう横向き。CPU 対戦では人の向き
+    private var overlayRotation: Double { isCPUMatch ? 0 : 90 }
+
+    // 左側の操作列（中断ボタン・得点・中断ボタン）の位置（盤面座標）。右側には残り時間
     private let sideColumnX: CGFloat = 64.5
+    private let rightColumnX: CGFloat = 834.5
     private let pauseButtonOffset: CGFloat = 288
 
     var body: some View {
@@ -38,11 +44,25 @@ struct GameScreen: View {
             let midY = Board.center.y
 
             ZStack(alignment: .topLeading) {
-                GameTableView()
-                    .frame(width: geo.size.width, height: geo.size.height)
+                // 台とマレット・パック（速いショットやゴールで揺れる）
+                ZStack {
+                    GameTableView()
+                    GameViewRepresentable(controller: controller)
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .modifier(ShakeEffect(amount: space.length(9) * controller.shakeStrength,
+                                      animatableData: CGFloat(controller.shakeCount)))
+                .animation(.linear(duration: 0.35), value: controller.shakeCount)
 
-                GameViewRepresentable(controller: controller)
-                    .frame(width: geo.size.width, height: geo.size.height)
+                // スロー再生中は台を少し暗くする
+                if controller.isReplaying {
+                    Color.black.opacity(0.12)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .allowsHitTesting(false)
+                    ReplayLabel(space: space)
+                        .rotationEffect(.degrees(overlayRotation))
+                        .position(space.point(Board.center.x, Board.center.y))
+                }
 
                 // 名前（プレートの白い面）
                 PlayerNameLabel(name: player1, space: space)
@@ -54,6 +74,20 @@ struct GameScreen: View {
                 // 得点
                 ScoreBoard(score1: controller.score1, score2: controller.score2, space: space)
                     .position(space.point(sideColumnX, midY))
+
+                // 残り時間（時間制のとき）
+                if let seconds = controller.remainingSeconds {
+                    TimerBoard(seconds: seconds, isSuddenDeath: controller.isSuddenDeath, space: space)
+                        .position(space.point(rightColumnX, midY))
+                }
+
+                // GOAL! などの知らせ
+                if let banner = controller.banner {
+                    bannerView(banner, space: space)
+                        .rotationEffect(.degrees(overlayRotation))
+                        .position(space.point(Board.center.x, Board.center.y))
+                        .transition(.scale(scale: 0.4).combined(with: .opacity))
+                }
 
                 // 中断ボタン（得点の上下）。CPU 対戦では CPU 側（上）のボタンは出さない
                 if !isCPUMatch {
@@ -71,12 +105,12 @@ struct GameScreen: View {
                     PauseMenu(space: space,
                               onResume: { controller.resume() },
                               onExit: onExit)
-                        // 2 人対戦では両プレイヤーから読めるよう横向き。CPU 対戦では人の向き
-                        .rotationEffect(.degrees(isCPUMatch ? 0 : 90))
+                        .rotationEffect(.degrees(overlayRotation))
                         .position(space.containerCenter)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .animation(.spring(response: 0.35, dampingFraction: 0.6), value: controller.banner)
         }
         .ignoresSafeArea()
         .defersSystemGestures(on: .all)
@@ -92,6 +126,21 @@ struct GameScreen: View {
             if phase != .active {
                 controller.pause()
             }
+        }
+    }
+
+    @ViewBuilder
+    private func bannerView(_ banner: GameController.Banner, space: BoardSpace) -> some View {
+        switch banner {
+        case .goal(let player1Scored):
+            MatchBanner(title: "GOAL!",
+                        subtitle: player1Scored ? player1 : player2,
+                        color: player1Scored ? Palette.redLight : Palette.blueLight,
+                        space: space)
+        case .suddenDeath:
+            MatchBanner(title: "延長戦", subtitle: "次の 1 点で勝ち", color: .yellow, space: space)
+        case .timeUp:
+            MatchBanner(title: "TIME UP", subtitle: nil, color: .white, space: space)
         }
     }
 }

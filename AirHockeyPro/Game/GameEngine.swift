@@ -11,8 +11,6 @@ final class GameEngine {
     // Android 版の px 値の 1/2 に、フィールドの大きさの比（Board.unit）を掛けたもの。
     // 盤面に対する大きさ・速さの割合は Android 版と同じになる。
 
-    static let winningScore = 10
-
     static let puckRadius: CGFloat = 10 * Board.unit            // 20px
     static let initialMalletRadius: CGFloat = 25 * Board.unit   // 50px
     static let minMalletRadius: CGFloat = 20 * Board.unit       // 40px
@@ -33,6 +31,18 @@ final class GameEngine {
         var position: CGPoint
         var radius: CGFloat
     }
+
+    /// 1 フレームぶんの盤面（パックの軌跡とゴールのスロー再生に使う）
+    struct Snapshot {
+        let puck: CGPoint
+        let red: Mallet
+        let blue: Mallet
+        /// 最後にパックを打ったのが上（赤）なら true、下（青）なら false、まだなら nil
+        let lastHitTop: Bool?
+    }
+
+    /// 覚えておく直近のフレーム数（1.5 秒ぶん）
+    static let snapshotCapacity = 90
 
     private struct TrackedTouch {
         let id: ObjectIdentifier
@@ -56,6 +66,29 @@ final class GameEngine {
     private(set) var score2 = 0
     private(set) var isOver = false
 
+    let rules: MatchRules
+    /// 時間制で、パックが動いていたフレーム数（ゴール後の演出中は進まない）
+    private var elapsedFrames = 0
+    /// 時間制で時間切れのとき同点だった：次の 1 点で勝ち
+    private(set) var isSuddenDeath = false
+    private var nextServeTowardBottom = false
+
+    /// 直近のフレーム（古い順）
+    private(set) var recentFrames: [Snapshot] = []
+    private var lastHitTop: Bool?
+
+    /// 今の盤面
+    var snapshot: Snapshot {
+        Snapshot(puck: puck, red: red, blue: blue, lastHitTop: lastHitTop)
+    }
+
+    /// 時間制の残り秒数（切り上げ）。先取点の試合なら nil
+    var remainingSeconds: Int? {
+        guard let limit = rules.timeLimit else { return nil }
+        let framesLeft = max(0, limit * 60 - elapsedFrames)
+        return (framesLeft + 59) / 60
+    }
+
     private var player1 = Control()
     private var player2 = Control()
 
@@ -69,11 +102,18 @@ final class GameEngine {
     // MARK: - イベント
 
     var onWallBounce: (() -> Void)?
-    var onMalletHit: (() -> Void)?
-    var onGoal: ((_ score1: Int, _ score2: Int) -> Void)?
-    var onGameOver: ((_ score1: Int, _ score2: Int) -> Void)?
+    /// マレットがパックを打った（打ち返した速さ）
+    var onMalletHit: ((_ speed: CGFloat) -> Void)?
+    /// ゴールが決まった。パックは止まるので、演出のあと serve() で再開する。
+    /// topGoal は上のゴール（赤側）に入ったとき true ＝ プレイヤー2 の得点。試合が決まったかは isOver
+    var onGoal: ((_ score1: Int, _ score2: Int, _ topGoal: Bool) -> Void)?
+    /// 時間制の残り秒数が変わった
+    var onClockTick: ((_ remainingSeconds: Int) -> Void)?
+    /// 時間切れ。点差があれば試合終了（isOver）、同点なら延長戦（isSuddenDeath）
+    var onTimeUp: (() -> Void)?
 
-    init(cpu difficulty: CPUDifficulty? = nil) {
+    init(cpu difficulty: CPUDifficulty? = nil, rules: MatchRules = MatchRules()) {
+        self.rules = rules
         cpu = difficulty.map { CPUPlayer(difficulty: $0) }
         let centerX = (Board.wallLeft + Board.wallRight) / 2
         red = Mallet(position: CGPoint(x: centerX, y: (Board.wallTop + Board.midY) / 2),
@@ -85,6 +125,12 @@ final class GameEngine {
     /// ゲーム開始：ランダムな方向にパックを送り出す
     func start() {
         resetPuck(towardBottom: Bool.random())
+    }
+
+    /// ゴール後の演出が終わったら呼ぶ：失点した側へゆっくり送り出す
+    func serve() {
+        guard !isOver, !isPuckMoving else { return }
+        resetPuck(towardBottom: nextServeTowardBottom)
     }
 
     // MARK: - タッチ
@@ -157,6 +203,7 @@ final class GameEngine {
                      minY: Board.midY + Board.inactiveZone, maxY: Board.wallBottom)
 
         guard isPuckMoving else { return }
+        if advanceClock() { return }
 
         // 高速時のすり抜けを防ぐため、1 フレームの移動を細かく分けて判定する
         let speed = hypot(velocity.dx, velocity.dy)
@@ -174,16 +221,51 @@ final class GameEngine {
                 return
             }
 
-            if collide(with: red, fallbackAngle: .pi / 2) { redTouching = true }
-            if collide(with: blue, fallbackAngle: -.pi / 2) { blueTouching = true }
+            if collide(with: red, fallbackAngle: .pi / 2) {
+                redTouching = true
+                lastHitTop = true
+            }
+            if collide(with: blue, fallbackAngle: -.pi / 2) {
+                blueTouching = true
+                lastHitTop = false
+            }
         }
 
-        // 触れ始めた瞬間だけ音を鳴らす
+        // 触れ始めた瞬間だけ知らせる（音・画面の揺れ）
         if (redTouching && !redWasTouching) || (blueTouching && !blueWasTouching) {
-            onMalletHit?()
+            onMalletHit?(hypot(velocity.dx, velocity.dy))
         }
         redWasTouching = redTouching
         blueWasTouching = blueTouching
+        record()
+    }
+
+    /// 時間制の時計を 1 フレーム進める。時間切れで試合が終わったら true
+    private func advanceClock() -> Bool {
+        guard let limit = rules.timeLimit, !isSuddenDeath else { return false }
+        let before = remainingSeconds
+        elapsedFrames += 1
+        if let now = remainingSeconds, now != before {
+            onClockTick?(now)
+        }
+        guard elapsedFrames >= limit * 60 else { return false }
+
+        if score1 != score2 {
+            isOver = true
+            isPuckMoving = false
+            onTimeUp?()
+            return true
+        }
+        isSuddenDeath = true
+        onTimeUp?()
+        return false
+    }
+
+    private func record() {
+        recentFrames.append(snapshot)
+        if recentFrames.count > Self.snapshotCapacity {
+            recentFrames.removeFirst(recentFrames.count - Self.snapshotCapacity)
+        }
     }
 
     private func updateMallet(_ m: inout Mallet, control c: inout Control, minY: CGFloat, maxY: CGFloat) {
@@ -259,16 +341,13 @@ final class GameEngine {
             } else {
                 score1 += 1   // 下のゴールに入った → プレイヤー1の得点
             }
-            onGoal?(score1, score2)
-
-            if score1 >= Self.winningScore || score2 >= Self.winningScore {
+            isPuckMoving = false
+            nextServeTowardBottom = !top   // 次は失点した側へ送り出す
+            if rules.isDecided(score1: score1, score2: score2, inSuddenDeath: isSuddenDeath) {
                 isOver = true
-                isPuckMoving = false
-                onGameOver?(score1, score2)
-            } else {
-                // 失点した側へゆっくり送り出す
-                resetPuck(towardBottom: !top)
             }
+            record()   // ゴールに入る瞬間もスロー再生に含める
+            onGoal?(score1, score2, top)
             return true
         }
 
@@ -308,6 +387,8 @@ final class GameEngine {
         puck = Board.center
         velocity = CGVector(dx: 0, dy: towardBottom ? Self.resetPuckSpeed : -Self.resetPuckSpeed)
         isPuckMoving = true
+        lastHitTop = nil
+        recentFrames.removeAll()   // 中央へ瞬間移動した軌跡を描かないように
     }
 
     // MARK: - Utility

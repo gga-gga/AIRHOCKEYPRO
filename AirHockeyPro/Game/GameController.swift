@@ -1,42 +1,91 @@
+import CoreGraphics
 import Foundation
 
 /// ゲームの進行状態を SwiftUI と GameView の間で共有する
 final class GameController: ObservableObject {
+    /// 画面中央に大きく出す知らせ
+    enum Banner: Equatable {
+        case goal(player1Scored: Bool)
+        case suddenDeath
+        case timeUp
+    }
+
+    private enum Phase {
+        case ready
+        case playing
+        case goal       // ゴール後の演出中（GOAL! → スロー再生）
+        case finished
+    }
+
     @Published private(set) var score1 = 0
     @Published private(set) var score2 = 0
     @Published private(set) var isPaused = false
+    /// 時間制の残り秒数。先取点の試合なら nil
+    @Published private(set) var remainingSeconds: Int?
+    @Published private(set) var isSuddenDeath = false
+    @Published private(set) var banner: Banner?
+    @Published private(set) var isReplaying = false
+    /// 増えるたびに画面が揺れる。強さは shakeStrength（0〜1）
+    @Published private(set) var shakeCount = 0
+    @Published private(set) var shakeStrength: CGFloat = 0
 
     let engine: GameEngine
 
     /// 試合終了時に呼ばれる（スコア1, スコア2）
     var onFinish: ((Int, Int) -> Void)?
 
-    private var isStarted = false
-    private var isFinished = false
+    private var phase = Phase.ready
 
-    var isRunning: Bool { isStarted && !isPaused && !isFinished }
+    // MARK: ゴール後の演出
 
-    init(cpu: CPUDifficulty? = nil) {
-        engine = GameEngine(cpu: cpu)
+    /// GOAL! を見せる時間（盤面はゴールの瞬間で止める）
+    static let goalBannerDuration: Double = 0.9
+    /// スロー再生するゴール直前の長さ（フレーム数。54 = 0.9 秒）
+    static let replayFrameCount = 54
+    /// スロー再生の遅さ（2.5 倍の時間をかけて再生）
+    static let replaySlowdown: Double = 2.5
+    /// 再生し終わってから再開するまでの間
+    static let replayHold: Double = 0.3
+
+    private(set) var replayFrames: [GameEngine.Snapshot] = []
+    private var goalElapsed: Double = 0
+
+    private var goalSequenceDuration: Double {
+        Self.goalBannerDuration
+            + Double(replayFrames.count) * GameEngine.timeStep * Self.replaySlowdown
+            + Self.replayHold
+    }
+
+    var isRunning: Bool { phase == .playing && !isPaused }
+    var isInGoalSequence: Bool { phase == .goal }
+
+    init(cpu: CPUDifficulty? = nil, rules: MatchRules = MatchRules()) {
+        engine = GameEngine(cpu: cpu, rules: rules)
+        remainingSeconds = engine.remainingSeconds
+
         engine.onWallBounce = { SoundPlayer.shared.play(.wallBounce) }
-        engine.onMalletHit = { SoundPlayer.shared.play(.malletBounce) }
-        engine.onGoal = { [weak self] s1, s2 in
-            SoundPlayer.shared.play(.point)
-            self?.score1 = s1
-            self?.score2 = s2
-        }
-        engine.onGameOver = { [weak self] s1, s2 in
-            self?.isFinished = true
-            // 最後の得点を少し見せてから結果画面へ
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                self?.onFinish?(s1, s2)
+        engine.onMalletHit = { [weak self] speed in
+            SoundPlayer.shared.play(.malletBounce)
+            // 小さいマレットでの速いショット（普段の大きさで打った速さより上）だけ揺らす
+            let strength = (speed - 20 * Board.unit) / (5 * Board.unit)
+            if strength > 0.1 {
+                self?.shake(min(strength, 1))
             }
+        }
+        engine.onGoal = { [weak self] s1, s2, topGoal in
+            self?.handleGoal(score1: s1, score2: s2, player1Scored: !topGoal)
+        }
+        engine.onClockTick = { [weak self] seconds in
+            self?.remainingSeconds = seconds
+        }
+        engine.onTimeUp = { [weak self] in
+            self?.handleTimeUp()
         }
     }
 
     func start() {
-        guard !isStarted else { return }
-        isStarted = true
+        guard phase == .ready else { return }
+        phase = .playing
         engine.start()
     }
 
@@ -45,11 +94,105 @@ final class GameController: ObservableObject {
     }
 
     func pause() {
-        guard !isFinished else { return }
+        guard phase != .finished else { return }
         isPaused = true
     }
 
     func resume() {
         isPaused = false
+    }
+
+    // MARK: - ゴール
+
+    private func handleGoal(score1 s1: Int, score2 s2: Int, player1Scored: Bool) {
+        SoundPlayer.shared.play(.point)
+        score1 = s1
+        score2 = s2
+        banner = .goal(player1Scored: player1Scored)
+        replayFrames = Array(engine.recentFrames.suffix(Self.replayFrameCount))
+        goalElapsed = 0
+        phase = .goal
+        shake(0.6)
+    }
+
+    /// ゴール演出中に GameView から毎フレーム呼ぶ（一時停止中は呼ばない）
+    func advanceGoalSequence(by dt: Double) {
+        guard phase == .goal else { return }
+        goalElapsed += dt
+
+        let replaying = goalElapsed >= Self.goalBannerDuration
+        if replaying && !isReplaying {
+            isReplaying = true
+            banner = nil
+        }
+        if goalElapsed >= goalSequenceDuration {
+            finishGoalSequence()
+        }
+    }
+
+    /// ゴール演出中に画面に触れたら、スロー再生を飛ばす
+    func skipReplay() {
+        guard phase == .goal, goalElapsed > 0.3 else { return }
+        goalElapsed = goalSequenceDuration
+    }
+
+    /// 表示するフレームまでの盤面（古い順・最後が表示するフレーム）。
+    /// ゴール演出中は GOAL! の間はゴールの瞬間、そのあとはスロー再生の位置
+    var displayedFrames: ArraySlice<GameEngine.Snapshot> {
+        guard phase == .goal, !replayFrames.isEmpty else { return engine.recentFrames[...] }
+        let last = replayFrames.count - 1
+        let index: Int
+        if goalElapsed < Self.goalBannerDuration {
+            index = last
+        } else {
+            let t = (goalElapsed - Self.goalBannerDuration) / (GameEngine.timeStep * Self.replaySlowdown)
+            index = min(Int(t), last)
+        }
+        return replayFrames[...index]
+    }
+
+    private func finishGoalSequence() {
+        isReplaying = false
+        banner = nil
+        replayFrames = []
+        if engine.isOver {
+            finish(after: 0.3)
+        } else {
+            phase = .playing
+            engine.serve()
+        }
+    }
+
+    // MARK: - 時間切れ
+
+    private func handleTimeUp() {
+        SoundPlayer.shared.play(.point)
+        if engine.isOver {
+            banner = .timeUp
+            finish(after: 1.5)
+        } else {
+            isSuddenDeath = true
+            banner = .suddenDeath
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+                if self?.banner == .suddenDeath {
+                    self?.banner = nil
+                }
+            }
+        }
+    }
+
+    // MARK: -
+
+    private func finish(after delay: Double) {
+        phase = .finished
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.onFinish?(self.engine.score1, self.engine.score2)
+        }
+    }
+
+    private func shake(_ strength: CGFloat) {
+        shakeStrength = strength
+        shakeCount += 1
     }
 }

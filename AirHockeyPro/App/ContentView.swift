@@ -11,7 +11,7 @@ struct MatchResult: Equatable {
 /// 画面遷移（Android 版の各 Activity に相当）
 enum Screen: Equatable {
     case menu                                   // MainActivity
-    case game(player1: String, player2: String, cpu: CPUDifficulty?) // GameActivity
+    case game(player1: String, player2: String, cpu: CPUDifficulty?, rules: MatchRules) // GameActivity
     case result(MatchResult)                    // ResultActivity
     case history                                // HistoryActivity
 }
@@ -24,15 +24,18 @@ struct ContentView: View {
             switch screen {
             case .menu:
                 MenuView(
-                    onStart: { p1, p2, cpu in screen = .game(player1: p1, player2: p2, cpu: cpu) },
+                    onStart: { p1, p2, cpu, rules in
+                        screen = .game(player1: p1, player2: p2, cpu: cpu, rules: rules)
+                    },
                     onShowHistory: { screen = .history }
                 )
 
-            case let .game(p1, p2, cpu):
+            case let .game(p1, p2, cpu, rules):
                 GameScreen(
                     player1: p1,
                     player2: p2,
                     cpu: cpu,
+                    rules: rules,
                     onFinish: { result in
                         HistoryStore.add(result)
                         screen = .result(result)
