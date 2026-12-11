@@ -1,0 +1,439 @@
+import SwiftUI
+
+// 初期・結果・履歴画面で共通の部品。
+// 背景と配置は対戦画面とは別の新しいもの（暗い地に赤と青の斜めの帯。プレイヤーも左右から差し込む斜めの帯で見せる）。
+// 部品のデザインは対戦画面にそろえる：名前の欄（プレートと同じ斜めのストライプ）、黒いカプセルに白い枠の選択肢、
+// 黒い縁の赤・青、7 セグの数字、丸いボタン、Teko の文字。寸法は 900 x 1300 の座標で、画面に合わせて拡大縮小する。
+
+/// 新しい背景の上に、画面ごとの部品を重ねる
+struct ArenaScreen<Content: View>: View {
+    @ViewBuilder let content: (BoardSpace) -> Content
+
+    var body: some View {
+        GeometryReader { geo in
+            let space = BoardSpace(container: geo.size, design: Board.size)
+            ZStack(alignment: .topLeading) {
+                ArenaBackground()
+                content(space)
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+        }
+        .ignoresSafeArea()
+        .ignoresSafeArea(.keyboard)
+    }
+}
+
+/// 暗い地に細い斜線の模様と、左上に赤・右下に青の斜めの帯（名前プレートのストライプと同じ傾き）
+struct ArenaBackground: View {
+    /// 斜めの傾き（横 / 縦）。名前プレートのストライプと同じ
+    static let slant: CGFloat = 25.0 / 59.0
+
+    var body: some View {
+        Canvas { context, size in
+            let space = BoardSpace(container: size, design: Board.size)
+            guard space.scale > 0 else { return }
+            let full = Path(CGRect(origin: .zero, size: size))
+            context.fill(full, with: .linearGradient(Gradient(colors: [Color(hex: 0x2E2E2E), Color(hex: 0x141414)]),
+                                                     startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+
+            // 細い斜線（画面全体）
+            let step = space.length(26)
+            var hatch = Path()
+            var x = -size.height * Self.slant
+            while x < size.width {
+                hatch.move(to: CGPoint(x: x, y: size.height))
+                hatch.addLine(to: CGPoint(x: x + size.height * Self.slant, y: 0))
+                x += step
+            }
+            context.stroke(hatch, with: .color(.white.opacity(0.035)), lineWidth: space.length(2))
+
+            // 斜めの帯：盤面座標で y1 の高さで左端が x0、幅 w。上へ行くほど右へずれる
+            func band(x0: CGFloat, y0: CGFloat, y1: CGFloat, width w: CGFloat, color: Color) {
+                // 画面の外まで伸ばす
+                let top = min(y0, space.boardPoint(.zero).y - 10)
+                let bottom = max(y1, space.boardPoint(CGPoint(x: 0, y: size.height)).y + 10)
+                func xAt(_ y: CGFloat) -> CGFloat { x0 + (y1 - y) * Self.slant }
+                var p = Path()
+                p.addLines([space.point(xAt(top), top), space.point(xAt(top) + w, top),
+                            space.point(xAt(bottom) + w, bottom), space.point(xAt(bottom), bottom)])
+                p.closeSubpath()
+                // 帯は決めた高さの範囲だけに描く
+                let clip = Path(CGRect(x: 0, y: space.point(0, y0).y, width: size.width,
+                                       height: space.length(y1 - y0)))
+                var layer = context
+                layer.clip(to: clip)
+                layer.fill(p, with: .color(color))
+            }
+            band(x0: -330, y0: -200, y1: 520, width: 150, color: Palette.redDark)
+            band(x0: -130, y0: -200, y1: 520, width: 26, color: Palette.redLight)
+            band(x0: 760, y0: 780, y1: 1500, width: 150, color: Palette.blueDark)
+            band(x0: 700, y0: 780, y1: 1500, width: 26, color: Palette.blueLight)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+}
+
+/// 画面の題名（太い Teko の白い文字）
+struct ScreenTitle: View {
+    let text: String
+    let space: BoardSpace
+
+    var body: some View {
+        CenteredText(text: text, font: AppFont.teko(size: space.length(104), weight: 700), color: .white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .frame(width: space.length(760))
+            .shadow(color: .black.opacity(0.6), radius: space.length(6), y: space.length(4))
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+// MARK: - 斜めの帯
+
+/// 画面の端から差し込む斜めの帯（黒い縁の中を赤・青で塗り、上側に薄い光沢）。
+/// 端は画面の外まで伸ばし、差し込む先の端は名前プレートのストライプと同じ傾きで切る。
+/// content は帯の中に描くもの（盤面座標で .position して置く）。帯の形で切り抜く
+struct SlantedBand<Content: View>: View {
+    /// 帯の上下（盤面座標）
+    let top: CGFloat
+    let bottom: CGFloat
+    /// true なら左の画面の外から右へ（切り口は右、x = 860 あたり）。false なら右から左へ（切り口は x = 40 あたり）
+    let fromLeft: Bool
+    let color: Color
+    var dimmed = false
+    let space: BoardSpace
+    @ViewBuilder var content: () -> Content
+
+    /// 黒い縁の太さ
+    static var rim: CGFloat { 10 }
+
+    var body: some View {
+        let outer = polygon(inset: 0)
+        let inner = polygon(inset: Self.rim)
+        ZStack(alignment: .topLeading) {
+            PolygonShape(points: outer).fill(.black)
+                .shadow(color: .black.opacity(0.6), radius: space.length(9), y: space.length(6))
+            ZStack(alignment: .topLeading) {
+                color
+                // 上側の光沢
+                Rectangle().fill(.white.opacity(0.12))
+                    .frame(height: space.length((bottom - top) * 0.42))
+                    .offset(y: space.point(0, top).y)
+                content()
+                Color.black.opacity(dimmed ? 0.55 : 0)
+            }
+            .frame(width: space.container.width, height: space.container.height, alignment: .topLeading)
+            .mask(PolygonShape(points: inner))
+        }
+        .frame(width: space.container.width, height: space.container.height, alignment: .topLeading)
+    }
+
+    /// 帯の四隅（画面の座標）。inset だけ内側に縮めたもの
+    private func polygon(inset k: CGFloat) -> [CGPoint] {
+        let slant = ArenaBackground.slant
+        let mid = (top + bottom) / 2
+        let y1 = top + k, y2 = bottom - k
+        // 切り口の辺：mid の高さで x = edge、上へ行くほど右へずれる。縁の幅は辺に直角に k
+        let shift = k * (1 + slant * slant).squareRoot()
+        let edge = fromLeft ? 860 - shift : 40 + shift
+        func cut(_ y: CGFloat) -> CGFloat { edge + (mid - y) * slant }
+        // 画面の外まで伸ばす側
+        let far: CGFloat = fromLeft ? -600 : 1500
+        let pts: [CGPoint] = fromLeft
+            ? [CGPoint(x: far, y: y1), CGPoint(x: cut(y1), y: y1), CGPoint(x: cut(y2), y: y2), CGPoint(x: far, y: y2)]
+            : [CGPoint(x: cut(y1), y: y1), CGPoint(x: far, y: y1), CGPoint(x: far, y: y2), CGPoint(x: cut(y2), y: y2)]
+        return pts.map { space.point($0.x, $0.y) }
+    }
+}
+
+/// 帯に薄く敷く大きな文字（1P・2P）
+struct BandWatermark: View {
+    let text: String
+    let size: CGFloat
+    let space: BoardSpace
+
+    var body: some View {
+        CenteredText(text: text, font: AppFont.teko(size: space.length(size), weight: 700),
+                     color: .white.opacity(0.13))
+            .fixedSize()
+            .accessibilityHidden(true)
+    }
+}
+
+/// 点を結んだ多角形
+struct PolygonShape: Shape {
+    let points: [CGPoint]
+
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.addLines(points)
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// 帯の間の「VS」
+struct VersusBadge: View {
+    let space: BoardSpace
+
+    var body: some View {
+        ZStack {
+            Circle().fill(.black)
+            Circle().fill(.white).padding(space.length(8))
+            CenteredText(text: "VS", font: AppFont.teko(size: space.length(50), weight: 700), color: .black)
+        }
+        .frame(width: space.length(96), height: space.length(96))
+        .shadow(color: .black.opacity(0.5), radius: space.length(6))
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - 名前の欄
+
+/// 名前の欄の地（長方形）。灰色の縁の中に白い面、左右の端に斜めのストライプ（対戦画面の名前プレートと同じ傾き）
+struct PlateBackground: View {
+    let stripe: Color
+
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            let inset = h * 0.08
+            context.fill(Path(roundedRect: CGRect(x: 0, y: 0, width: w, height: h), cornerRadius: h * 0.125),
+                         with: .color(Palette.plate))
+            context.fill(Path(roundedRect: CGRect(x: inset, y: inset, width: w - inset * 2, height: h - inset * 2),
+                              cornerRadius: h * 0.07),
+                         with: .color(.white))
+
+            // ストライプ：下の辺で端から 0.15h〜0.42h、上の辺では 0.3h 右（右端のものは左）へずらす
+            let top = inset, bottom = h - inset, shift = h * 0.3
+            let a = inset + h * 0.15, b = inset + h * 0.42
+            func quad(_ points: [CGPoint]) -> Path {
+                var path = Path()
+                path.addLines(points)
+                path.closeSubpath()
+                return path
+            }
+            context.fill(quad([CGPoint(x: a + shift, y: top), CGPoint(x: b + shift, y: top),
+                               CGPoint(x: b, y: bottom), CGPoint(x: a, y: bottom)]),
+                         with: .color(stripe))
+            context.fill(quad([CGPoint(x: w - a - shift, y: bottom), CGPoint(x: w - b - shift, y: bottom),
+                               CGPoint(x: w - b, y: top), CGPoint(x: w - a, y: top)]),
+                         with: .color(stripe))
+        }
+    }
+
+    /// 文字を置ける幅（欄の幅 w・高さ h のとき。左右のストライプを避ける）
+    static func faceWidth(width w: CGFloat, height h: CGFloat) -> CGFloat {
+        w - 2 * (h * 0.08 + h * 0.6)
+    }
+}
+
+/// 名前の欄に名前を出したもの
+struct NamePlate: View {
+    let name: String
+    let stripe: Color
+    let size: CGSize
+    let space: BoardSpace
+
+    var body: some View {
+        let w = space.length(size.width), h = space.length(size.height)
+        PlateBackground(stripe: stripe)
+            .frame(width: w, height: h)
+            .overlay(
+                FittedName(text: name, color: Palette.nameText, fontSize: space.length(46),
+                           width: PlateBackground.faceWidth(width: w, height: h), height: h * 0.84)
+            )
+    }
+}
+
+/// 名前の欄の文字。1 行に入ればそのまま、入らなければ 2 行に折り返し、それでも入らなければ小さくする
+struct FittedName: View {
+    let text: String
+    let color: Color
+    let fontSize: CGFloat
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        let font = AppFont.teko(size: fontSize)
+        ViewThatFits(in: .horizontal) {
+            CenteredText(text: text, font: font, color: color)
+                .lineLimit(1)
+                .fixedSize()
+            Text(text)
+                .font(Font(font as CTFont))
+                .foregroundStyle(color)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.4)
+                .frame(width: width, height: height)
+        }
+        .frame(width: width, height: height)
+    }
+}
+
+// MARK: - 選択肢（黒いカプセルに並べ、選ばれたものは白い枠）
+
+struct SegmentedChoice<Value: Hashable>: View {
+    let options: [Value]
+    @Binding var selection: Value
+    let label: (Value) -> String
+    let space: BoardSpace
+    /// 盤面座標の大きさ
+    let size: CGSize
+    /// 日本語の選択肢は標準の太字、英数字は Teko
+    var japanese = false
+    /// false なら、どれも選ばれていない見た目にする（使えないときなど）
+    var showsSelection = true
+    var onChange: () -> Void = {}
+
+    var body: some View {
+        let pad: CGFloat = 8, gap: CGFloat = 6
+        let innerHeight = size.height - pad * 2
+        HStack(spacing: space.length(gap)) {
+            ForEach(options, id: \.self) { option in
+                let selected = showsSelection && option == selection
+                Button {
+                    onChange()
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
+                        selection = option
+                    }
+                } label: {
+                    ZStack {
+                        Capsule().fill(selected ? Color.white : Palette.frame)
+                        if japanese {
+                            Text(label(option))
+                                .font(.system(size: space.length(innerHeight * 0.45), weight: .bold))
+                                .foregroundStyle(selected ? Color.black : Palette.plate)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                                .padding(.horizontal, space.length(6))
+                        } else {
+                            CenteredText(text: label(option),
+                                         font: AppFont.teko(size: space.length(innerHeight * 0.72), weight: 600),
+                                         color: selected ? .black : Palette.plate)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(space.length(pad))
+        .frame(width: space.length(size.width), height: space.length(size.height))
+        .background(Capsule().fill(.black))
+    }
+}
+
+// MARK: - ボタン
+
+/// 大きなカプセルのボタン（黒い縁の中を左右 2 色に塗り分け、太い Teko の文字）
+struct BigCapsuleButton: View {
+    let title: String
+    let left: Color
+    let right: Color
+    let space: BoardSpace
+    let action: () -> Void
+
+    static let size = CGSize(width: 480, height: 112)
+
+    var body: some View {
+        Button(action: action) {
+            let rim = space.length(10)
+            ZStack {
+                Capsule().fill(.black)
+                    .shadow(color: .black.opacity(0.5), radius: space.length(7))
+                ZStack {
+                    left
+                    // 右半分は名前プレートのストライプと同じ向きに斜めに切る
+                    SlantedHalf().fill(right)
+                }
+                .clipShape(Capsule())
+                .padding(rim)
+                CenteredText(text: title, font: AppFont.teko(size: space.length(80), weight: 700), color: .white)
+                    .shadow(color: .black.opacity(0.5), radius: space.length(3),
+                            x: space.length(3), y: space.length(3))
+            }
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .frame(width: space.length(Self.size.width), height: space.length(Self.size.height))
+        .accessibilityLabel(title)
+    }
+}
+
+/// 右半分（境目は上がやや右に寄った斜め）
+private struct SlantedHalf: Shape {
+    func path(in rect: CGRect) -> Path {
+        let slant = rect.height * 0.2
+        var p = Path()
+        p.move(to: CGPoint(x: rect.midX + slant, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.midX - slant, y: rect.maxY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// 中断ボタンと同じ形の丸いボタン（白い丸に黒い縁）に記号を描く
+struct CircleIconButton: View {
+    let systemName: String
+    let accessibilityLabel: String
+    let space: BoardSpace
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle().fill(.black)
+                    .shadow(color: .black.opacity(0.5), radius: space.length(6))
+                Circle().fill(.white).padding(space.length(10))
+                Image(systemName: systemName)
+                    .font(.system(size: space.length(44), weight: .heavy))
+                    .foregroundStyle(.black)
+            }
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .frame(width: space.length(PauseCircleButton.diameter), height: space.length(PauseCircleButton.diameter))
+        .contentShape(Circle())
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+struct PressScaleButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+// MARK: - 得点（黒いカプセルに赤と青、立てた 7 セグ）
+
+/// 結果画面の得点。対戦画面の得点の列を横にしたもの
+struct ScorePair: View {
+    let score1: Int
+    let score2: Int
+    let space: BoardSpace
+
+    static let size = CGSize(width: 330, height: 113)
+
+    var body: some View {
+        HStack(spacing: space.length(15)) {
+            Capsule().fill(Palette.redDark)
+                .overlay(SevenSegmentNumber(value: score1, space: space, upright: true))
+            Capsule().fill(Palette.blueDark)
+                .overlay(SevenSegmentNumber(value: score2, space: space, upright: true))
+        }
+        .padding(space.length(11))
+        .frame(width: space.length(Self.size.width), height: space.length(Self.size.height))
+        .background(Capsule().fill(.black))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("得点 \(score1) 対 \(score2)")
+    }
+}

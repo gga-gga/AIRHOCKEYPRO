@@ -187,6 +187,11 @@ struct ShakeEffect: GeometryEffect {
 struct SevenSegmentNumber: View {
     let value: Int
     let space: BoardSpace
+    /// 寝かせずに立てて表示する（初期・結果・履歴画面用）
+    var upright = false
+    /// 1 桁の高さ（立てたときの高さ。盤面座標）
+    var height: CGFloat = SevenSegmentNumber.digitSize.height
+    var color: Color = .white
 
     /// 寝かせる前の 1 桁の大きさ（盤面座標）
     static let digitSize = CGSize(width: 29, height: 61)
@@ -194,24 +199,26 @@ struct SevenSegmentNumber: View {
 
     var body: some View {
         let clamped = max(0, min(value, 99))
-        let width = Self.digitSize.width * 2 + Self.digitSpacing
-        HStack(spacing: space.length(Self.digitSpacing)) {
-            SevenSegmentDigit(digit: clamped >= 10 ? clamped / 10 : nil)
-            SevenSegmentDigit(digit: clamped % 10)
+        let k = height / Self.digitSize.height
+        let width = (Self.digitSize.width * 2 + Self.digitSpacing) * k
+        HStack(spacing: space.length(Self.digitSpacing * k)) {
+            SevenSegmentDigit(digit: clamped >= 10 ? clamped / 10 : nil, color: color)
+            SevenSegmentDigit(digit: clamped % 10, color: color)
         }
-        .frame(width: space.length(width), height: space.length(Self.digitSize.height))
-        .rotationEffect(.degrees(-90))
+        .frame(width: space.length(width), height: space.length(height))
+        .rotationEffect(.degrees(upright ? 0 : -90))
     }
 }
 
 struct SevenSegmentDigit: View {
     /// nil は全消灯
     let digit: Int?
+    var color: Color = .white
 
     var body: some View {
         ZStack {
             SevenSegmentShape(lit: Set(0..<7)).fill(.white.opacity(0.14))
-            SevenSegmentShape(lit: SevenSegmentShape.segments(for: digit)).fill(.white)
+            SevenSegmentShape(lit: SevenSegmentShape.segments(for: digit)).fill(color)
         }
         .aspectRatio(SevenSegmentNumber.digitSize.width / SevenSegmentNumber.digitSize.height,
                      contentMode: .fit)

@@ -25,8 +25,8 @@ struct CenteredText: View {
     let font: UIFont
     var color: Color = .black
 
-    /// 大文字の高さの中央が、行の高さの中央からどれだけ上にあるか
-    private var capCenterOffset: CGFloat {
+    /// 大文字の高さの中央が、行の高さの中央からどれだけ上にあるか（入力欄でも使う）
+    static func capCenterOffset(_ font: UIFont) -> CGFloat {
         let lineHeight = font.ascender - font.descender
         let capCenterFromTop = font.ascender - font.capHeight / 2
         return lineHeight / 2 - capCenterFromTop
@@ -36,7 +36,7 @@ struct CenteredText: View {
         Text(text)
             .font(Font(font as CTFont))
             .foregroundStyle(color)
-            .offset(y: capCenterOffset)
+            .offset(y: Self.capCenterOffset(font))
     }
 }
 
@@ -58,10 +58,6 @@ extension Color {
     }
 
     static let buttonBlack = Color(hex: 0x050505)
-    static let player1Field = Color(hex: 0xFF5722)
-    static let player2Field = Color(hex: 0x0025FF)
-    static let resumeGreen = Color(hex: 0x4CAF50)
-    static let exitRed = Color(hex: 0xF44336)
 }
 
 /// 黒地に白文字の角丸ボタン

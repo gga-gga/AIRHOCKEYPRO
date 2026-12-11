@@ -62,11 +62,6 @@ enum Board {
     }
 }
 
-/// タイトル・結果・履歴画面の背景画像（800 x 1280）の座標系
-enum ImageArt {
-    static let size = CGSize(width: 800, height: 1280)
-}
-
 /// デザイン座標と画面座標の変換。デザインは縦横比を保ったまま画面中央に収める。
 struct BoardSpace {
     let container: CGSize
@@ -118,34 +113,5 @@ struct BoardSpace {
 
     var containerCenter: CGPoint {
         CGPoint(x: container.width / 2, y: container.height / 2)
-    }
-}
-
-/// 背景画像を敷き、その上にデザイン座標で配置した部品を重ねる画面の土台。
-/// （タイトル・結果・履歴画面用）iPad は画像より横長なので、
-/// 左右の余白には同じ画像を引き伸ばしたものを敷く。
-struct BoardScreen<Content: View>: View {
-    let imageName: String
-    @ViewBuilder let content: (BoardSpace) -> Content
-
-    var body: some View {
-        GeometryReader { geo in
-            let space = BoardSpace(container: geo.size, design: ImageArt.size)
-            ZStack(alignment: .topLeading) {
-                Image(imageName)
-                    .resizable()
-                    .frame(width: geo.size.width, height: geo.size.height)
-
-                Image(imageName)
-                    .resizable()
-                    .frame(width: space.rect.width, height: space.rect.height)
-                    .offset(x: space.rect.minX, y: space.rect.minY)
-
-                content(space)
-            }
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
-        }
-        .ignoresSafeArea()
-        .ignoresSafeArea(.keyboard)
     }
 }

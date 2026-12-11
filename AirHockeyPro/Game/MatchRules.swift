@@ -5,17 +5,20 @@ enum MatchLength: String, CaseIterable, Identifiable {
     case points5
     case points7
     case points10
-    case time2min
+    case time30s
+    case time60s
+    case time90s
 
     var id: String { rawValue }
 
+    /// 先取の試合
+    static let pointCases: [MatchLength] = [.points5, .points7, .points10]
+    /// 時間制の試合
+    static let timeCases: [MatchLength] = [.time30s, .time60s, .time90s]
+
     var displayName: String {
-        switch self {
-        case .points5: return "5点"
-        case .points7: return "7点"
-        case .points10: return "10点"
-        case .time2min: return "2分"
-        }
+        if let target = targetScore { return "\(target)点" }
+        return clockText
     }
 
     /// 先取点。時間制なら nil
@@ -24,13 +27,25 @@ enum MatchLength: String, CaseIterable, Identifiable {
         case .points5: return 5
         case .points7: return 7
         case .points10: return 10
-        case .time2min: return nil
+        case .time30s, .time60s, .time90s: return nil
         }
     }
 
     /// 制限時間（秒）。先取点の試合なら nil
     var timeLimit: Int? {
-        self == .time2min ? 120 : nil
+        switch self {
+        case .time30s: return 30
+        case .time60s: return 60
+        case .time90s: return 90
+        case .points5, .points7, .points10: return nil
+        }
+    }
+
+    /// 7 セグで出す値（先取点なら "10"、時間制なら "1:30"）
+    var clockText: String {
+        if let target = targetScore { return "\(target)" }
+        let seconds = timeLimit ?? 0
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 }
 

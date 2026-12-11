@@ -27,8 +27,8 @@ struct GameTableView: View {
         Canvas { context, size in
             let space = BoardSpace(container: size, design: Board.size)
             guard space.scale > 0 else { return }
-            GameTableArt(space: space, showsTopPauseBase: showsTopPauseBase)
-                .draw(in: &context, size: size)
+            BoardArt(space: space, topRightButtonBase: showsTopPauseBase, bottomLeftButtonBase: true)
+                .drawGameTable(in: &context, size: size)
         }
         .allowsHitTesting(false)
     }
@@ -40,9 +40,12 @@ enum PauseButtonPosition {
     static let bottom = CGPoint(x: 136.5, y: 1125.5)  // 下側（青）のプレイヤー用
 }
 
-private struct GameTableArt {
+/// 対戦画面と、同じ世界観のほかの画面（初期・結果・履歴）で共通の描画。座標は盤面座標
+struct BoardArt {
     let space: BoardSpace
-    let showsTopPauseBase: Bool
+    /// 右上・左下の角を、丸いボタンの台（外側の角が丸い）にするか
+    var topRightButtonBase = false
+    var bottomLeftButtonBase = false
 
     /// 盤面座標のパスを画面座標へ
     private func p(_ path: Path) -> Path { path.applying(space.transform) }
@@ -70,13 +73,14 @@ private struct GameTableArt {
         return Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
     }
 
-    func draw(in context: inout GraphicsContext, size: CGSize) {
+    func drawGameTable(in context: inout GraphicsContext, size: CGSize) {
         drawBackground(in: &context, size: size)
         drawFrame(in: &context)
         drawPlate(in: &context, stripe: Palette.redLight, flipped: false)
         drawPlate(in: &context, stripe: Palette.blueLight, flipped: true)
         drawTable(in: &context)
-        drawCenterMarks(in: &context)
+        drawCenterLine(in: &context)
+        drawCenterCircle(in: &context)
         drawGoal(in: &context, fill: Palette.redDark, outline: Palette.redLight,
                  mouth: Palette.redMouth, flipped: false)
         drawGoal(in: &context, fill: Palette.blueDark, outline: Palette.blueLight,
@@ -85,7 +89,7 @@ private struct GameTableArt {
 
     // MARK: - 背景（灰色の地に "AIR HOCKEY PRO" を敷き詰める）
 
-    private func drawBackground(in context: inout GraphicsContext, size: CGSize) {
+    func drawBackground(in context: inout GraphicsContext, size: CGSize) {
         context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Palette.background))
 
         // 規則正しいタイル模様：
@@ -132,7 +136,7 @@ private struct GameTableArt {
 
     // MARK: - 八角形の外枠
 
-    private func drawFrame(in context: inout GraphicsContext) {
+    func drawFrame(in context: inout GraphicsContext) {
         let left: CGFloat = 64.5, right: CGFloat = 834.5
         let top: CGFloat = 109.5, bottom: CGFloat = 1195.5
         let cut: CGFloat = 155
@@ -170,11 +174,15 @@ private struct GameTableArt {
             // 左上・右下：四角
             base(75.5, 125.5, left + cut + hidden, top + cut + hidden),
             base(right - cut - hidden, bottom - cut - hidden, 826.5, 1177.5),
-            // 左下：中断ボタンの台
-            base(70.5, bottom - cut - hidden, left + cut + hidden, 1189.5,
-                 radii: RectangleCornerRadii(bottomLeading: radius)),
         ]
-        if showsTopPauseBase {
+        if bottomLeftButtonBase {
+            // 左下：中断ボタンなどの台
+            bases.append(base(70.5, bottom - cut - hidden, left + cut + hidden, 1189.5,
+                              radii: RectangleCornerRadii(bottomLeading: radius)))
+        } else {
+            bases.append(base(75.5, bottom - cut - hidden, left + cut + hidden, 1177.5))
+        }
+        if topRightButtonBase {
             // 右上：中断ボタンの台
             bases.append(base(right - cut - hidden, 115.5, 831.5, top + cut + hidden,
                               radii: RectangleCornerRadii(topTrailing: radius)))
@@ -193,7 +201,8 @@ private struct GameTableArt {
 
     // MARK: - 名前プレート（台の奥側の台形）
 
-    private func drawPlate(in context: inout GraphicsContext, stripe: Color, flipped: Bool) {
+    /// rightStripe を渡すと右のストライプだけ別の色にする
+    func drawPlate(in context: inout GraphicsContext, stripe: Color, rightStripe: Color? = nil, flipped: Bool) {
         func shape(_ points: [(CGFloat, CGFloat)]) -> Path {
             let path = polygon(points)
             return p(flipped ? mirrored(path) : path)
@@ -207,12 +216,12 @@ private struct GameTableArt {
                      with: .color(.white))
         // 左右の斜めストライプ
         context.fill(shape([(266, 153), (291, 153), (253, 212), (228, 212)]), with: .color(stripe))
-        context.fill(shape([(633, 153), (608, 153), (646, 212), (671, 212)]), with: .color(stripe))
+        context.fill(shape([(633, 153), (608, 153), (646, 212), (671, 212)]), with: .color(rightStripe ?? stripe))
     }
 
     // MARK: - 台（黒い縁・灰色のクッション・白いプレイ面）
 
-    private func drawTable(in context: inout GraphicsContext) {
+    func drawTable(in context: inout GraphicsContext) {
         let rim = p(roundedRect(132, 243, 767, 1062, 70))
         context.drawLayer { layer in
             layer.addFilter(.shadow(color: .black.opacity(0.5), radius: s(10)))
@@ -225,13 +234,15 @@ private struct GameTableArt {
 
     // MARK: - センターラインとセンターサークル
 
-    private func drawCenterMarks(in context: inout GraphicsContext) {
+    func drawCenterLine(in context: inout GraphicsContext) {
         var line = Path()
         line.move(to: CGPoint(x: 153, y: Board.center.y))
         line.addLine(to: CGPoint(x: 746, y: Board.center.y))
         context.stroke(p(line), with: .color(.black),
                        style: StrokeStyle(lineWidth: s(5), dash: [s(17.5), s(5.8)]))
+    }
 
+    func drawCenterCircle(in context: inout GraphicsContext) {
         context.fill(p(circle(53.5)), with: .color(.black))
         context.fill(p(circle(49.5)), with: .color(Palette.plate))
         context.fill(p(circle(44.5)), with: .color(.white))

@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// マレット・パックの描画とマルチタッチ入力（Android 版 GameView の描画・タッチ部分）。
-/// 背景画像は SwiftUI 側（BoardScreen）が描くので、このビューは透明。
+/// 背景・台は SwiftUI 側（GameTableView）が描くので、このビューは透明。
 final class GameView: UIView {
     private let controller: GameController
 
