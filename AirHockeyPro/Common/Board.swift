@@ -8,11 +8,18 @@ import SwiftUI
 enum Board {
     static let size = CGSize(width: 900, height: 1300)
 
-    // プレイエリア（白い面）の内側＝パックが跳ね返る壁
-    static let wallLeft: CGFloat = 160
-    static let wallTop: CGFloat = 270
-    static let wallRight: CGFloat = 739
-    static let wallBottom: CGFloat = 1035
+    // 白いプレイ面（描画用）。外側に細い灰色のクッション、その外側に黒い枠がある
+    static let playLeft: CGFloat = 160
+    static let playTop: CGFloat = 270
+    static let playRight: CGFloat = 739
+    static let playBottom: CGFloat = 1035
+
+    // パックが跳ね返る壁＝黒い枠の内側の縁（角は丸い）
+    static let wallLeft: CGFloat = 153
+    static let wallTop: CGFloat = 263
+    static let wallRight: CGFloat = 746
+    static let wallBottom: CGFloat = 1042
+    static let wallCornerRadius: CGFloat = 50
 
     /// 盤面の中心（センターライン上）
     static let center = CGPoint(x: (wallLeft + wallRight) / 2, y: (wallTop + wallBottom) / 2)
@@ -20,14 +27,39 @@ enum Board {
 
     /// Android 版のフィールド幅（盤面座標で 518.5）を 1 とした倍率。
     /// 速さ・大きさなど Android 版で調整した値はこれを掛けて使う。
-    static let unit: CGFloat = (wallRight - wallLeft) / 518.5
+    static let unit: CGFloat = (playRight - playLeft) / 518.5
 
     /// ハーフラインからの無効エリアの高さ（Android: 100px）
     static let inactiveZone: CGFloat = 50 * unit
 
-    /// ゴールの幅：上下の壁を 4 分割した真ん中 2 区画
-    static var goalLeft: CGFloat { wallLeft + (wallRight - wallLeft) / 4 }
-    static var goalRight: CGFloat { wallRight - (wallRight - wallLeft) / 4 }
+    /// ゴールの幅：白いプレイ面の幅を 4 分割した真ん中 2 区画
+    static var goalLeft: CGFloat { playLeft + (playRight - playLeft) / 4 }
+    static var goalRight: CGFloat { playRight - (playRight - playLeft) / 4 }
+
+    /// 半径 radius の円（パック・マレット）が壁の丸い角からはみ出していれば、
+    /// 角の内側へ押し戻した中心と、壁から外へ向かう向き（単位ベクトル）を返す
+    static func cornerOverflow(of p: CGPoint, radius: CGFloat) -> (point: CGPoint, normal: CGVector)? {
+        let cornerR = wallCornerRadius
+        // 角の丸みより大きい円は、四角い壁の判定だけで角に収まる
+        guard radius < cornerR else { return nil }
+
+        let cx: CGFloat
+        if p.x < wallLeft + cornerR { cx = wallLeft + cornerR }
+        else if p.x > wallRight - cornerR { cx = wallRight - cornerR }
+        else { return nil }
+
+        let cy: CGFloat
+        if p.y < wallTop + cornerR { cy = wallTop + cornerR }
+        else if p.y > wallBottom - cornerR { cy = wallBottom - cornerR }
+        else { return nil }
+
+        let dx = p.x - cx, dy = p.y - cy
+        let d = hypot(dx, dy)
+        let limit = cornerR - radius
+        guard d > limit, d > 0 else { return nil }
+        let n = CGVector(dx: dx / d, dy: dy / d)
+        return (CGPoint(x: cx + n.dx * limit, y: cy + n.dy * limit), n)
+    }
 }
 
 /// タイトル・結果・履歴画面の背景画像（800 x 1280）の座標系

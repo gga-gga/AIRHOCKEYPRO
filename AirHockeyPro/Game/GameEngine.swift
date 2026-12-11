@@ -148,6 +148,7 @@ final class GameEngine {
 
         if cpu != nil {
             red = cpu!.nextMove(mallet: red, puck: puck)
+            keepInsideCorners(&red)
         } else {
             updateMallet(&red, control: &player1,
                          minY: Board.wallTop, maxY: Board.midY - Board.inactiveZone)
@@ -206,6 +207,14 @@ final class GameEngine {
         let r = m.radius
         m.position.x = clamp(target.x, Board.wallLeft + r, Board.wallRight - r)
         m.position.y = clamp(target.y, minY + r, maxY - r)
+        keepInsideCorners(&m)
+    }
+
+    /// マレットが盤の丸い角から外へはみ出さないようにする
+    private func keepInsideCorners(_ m: inout Mallet) {
+        if let o = Board.cornerOverflow(of: m.position, radius: m.radius) {
+            m.position = o.point
+        }
     }
 
     /// 壁での反射とゴール判定。ゴールが決まったら true
@@ -220,6 +229,18 @@ final class GameEngine {
             puck.x = Board.wallRight - r
             velocity.dx = -abs(velocity.dx)
             onWallBounce?()
+        }
+
+        // 丸い角（ゴールの幅にはかからない）：角の内側へ戻し、壁の向きに対して鏡のように跳ね返す
+        if let o = Board.cornerOverflow(of: puck, radius: r) {
+            puck = o.point
+            let outward = velocity.dx * o.normal.dx + velocity.dy * o.normal.dy
+            if outward > 0 {
+                velocity.dx -= 2 * outward * o.normal.dx
+                velocity.dy -= 2 * outward * o.normal.dy
+            }
+            onWallBounce?()
+            return false
         }
 
         if puck.y - r < Board.wallTop {

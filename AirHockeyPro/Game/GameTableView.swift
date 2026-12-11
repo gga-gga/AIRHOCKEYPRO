@@ -167,7 +167,7 @@ private struct GameTableArt {
             layer.fill(rim, with: .color(.black))
         }
         context.fill(p(roundedRect(153, 263, 746, 1042, 50)), with: .color(Palette.plate))
-        context.fill(p(roundedRect(Board.wallLeft, Board.wallTop, Board.wallRight, Board.wallBottom, 43)),
+        context.fill(p(roundedRect(Board.playLeft, Board.playTop, Board.playRight, Board.playBottom, 43)),
                      with: .color(.white))
     }
 
@@ -200,7 +200,7 @@ private struct GameTableArt {
         context.stroke(body, with: .color(outline), style: StrokeStyle(lineWidth: s(4), lineJoin: .round))
 
         // ゴールの口（クッション部分を淡い色で）
-        let mouthRect = Path(CGRect(x: goalLeft, y: 262, width: goalRight - goalLeft, height: Board.wallTop - 262))
+        let mouthRect = Path(CGRect(x: goalLeft, y: 262, width: goalRight - goalLeft, height: Board.playTop - 262))
         context.fill(shape(mouthRect), with: .color(mouth))
     }
 }
