@@ -20,18 +20,29 @@ enum Palette {
 /// 対戦画面の背景・台・ゴールをコードで描く（動かない部分）。
 /// 座標はすべて盤面座標（900 x 1300）。画面サイズに合わせて拡大縮小して描く。
 struct GameTableView: View {
+    /// 右上の角に中断ボタンの台を描くか（CPU 対戦では上側の中断ボタンがないので false）
+    var showsTopPauseBase = true
+
     var body: some View {
         Canvas { context, size in
             let space = BoardSpace(container: size, design: Board.size)
             guard space.scale > 0 else { return }
-            GameTableArt(space: space).draw(in: &context, size: size)
+            GameTableArt(space: space, showsTopPauseBase: showsTopPauseBase)
+                .draw(in: &context, size: size)
         }
         .allowsHitTesting(false)
     }
 }
 
+/// 中断ボタンの位置（盤面座標）。八角形の右上と左下の角に置く
+enum PauseButtonPosition {
+    static let top = CGPoint(x: 767.5, y: 180.5)      // 上側（赤）のプレイヤー用
+    static let bottom = CGPoint(x: 136.5, y: 1125.5)  // 下側（青）のプレイヤー用
+}
+
 private struct GameTableArt {
     let space: BoardSpace
+    let showsTopPauseBase: Bool
 
     /// 盤面座標のパスを画面座標へ
     private func p(_ path: Path) -> Path { path.applying(space.transform) }
@@ -125,6 +136,8 @@ private struct GameTableArt {
         let left: CGFloat = 64.5, right: CGFloat = 834.5
         let top: CGFloat = 109.5, bottom: CGFloat = 1195.5
         let cut: CGFloat = 155
+
+        drawCornerBases(in: &context, left: left, right: right, top: top, bottom: bottom, cut: cut)
         let octagon = p(polygon([
             (left + cut, top), (right - cut, top),
             (right, top + cut), (right, bottom - cut),
@@ -137,6 +150,45 @@ private struct GameTableArt {
             layer.fill(octagon, with: .color(Palette.frame))
         }
         context.stroke(octagon, with: .color(.black), style: StrokeStyle(lineWidth: s(9), lineJoin: .miter))
+    }
+
+    /// 八角形の切り欠いた角の後ろを黒で埋める。
+    /// 中断ボタンを置く角（右上・左下）は外側の角を丸くした台にする。
+    /// 内側は八角形の後ろに隠れるよう、角を切り始める位置より少し内側まで描く
+    private func drawCornerBases(in context: inout GraphicsContext,
+                                 left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat, cut: CGFloat) {
+        let hidden: CGFloat = 10
+        let radius: CGFloat = 60
+
+        func base(_ x1: CGFloat, _ y1: CGFloat, _ x2: CGFloat, _ y2: CGFloat,
+                  radii: RectangleCornerRadii = RectangleCornerRadii()) -> Path {
+            let rect = CGRect(x: x1, y: y1, width: x2 - x1, height: y2 - y1)
+            return p(UnevenRoundedRectangle(cornerRadii: radii, style: .circular).path(in: rect))
+        }
+
+        var bases: [Path] = [
+            // 左上・右下：四角
+            base(75.5, 125.5, left + cut + hidden, top + cut + hidden),
+            base(right - cut - hidden, bottom - cut - hidden, 826.5, 1177.5),
+            // 左下：中断ボタンの台
+            base(70.5, bottom - cut - hidden, left + cut + hidden, 1189.5,
+                 radii: RectangleCornerRadii(bottomLeading: radius)),
+        ]
+        if showsTopPauseBase {
+            // 右上：中断ボタンの台
+            bases.append(base(right - cut - hidden, 115.5, 831.5, top + cut + hidden,
+                              radii: RectangleCornerRadii(topTrailing: radius)))
+        } else {
+            // CPU 対戦：左上と同じ四角
+            bases.append(base(right - cut - hidden, 125.5, 823.5, top + cut + hidden))
+        }
+
+        context.drawLayer { layer in
+            layer.addFilter(.shadow(color: .black.opacity(0.55), radius: s(9)))
+            for path in bases {
+                layer.fill(path, with: .color(.black))
+            }
+        }
     }
 
     // MARK: - 名前プレート（台の奥側の台形）

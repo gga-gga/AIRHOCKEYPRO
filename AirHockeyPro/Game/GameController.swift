@@ -64,8 +64,8 @@ final class GameController: ObservableObject {
         remainingSeconds = engine.remainingSeconds
 
         engine.onWallBounce = { SoundPlayer.shared.play(.wallBounce) }
-        engine.onMalletHit = { [weak self] speed in
-            SoundPlayer.shared.play(.malletBounce)
+        engine.onMalletHit = { [weak self] speed, radius in
+            SoundPlayer.shared.play(Self.hitSound(malletRadius: radius))
             // 小さいマレットでの速いショット（普段の大きさで打った速さより上）だけ揺らす
             let strength = (speed - 20 * Board.unit) / (5 * Board.unit)
             if strength > 0.1 {
@@ -189,6 +189,15 @@ final class GameController: ObservableObject {
             guard let self else { return }
             self.onFinish?(self.engine.score1, self.engine.score2)
         }
+    }
+
+    /// マレットの大きさで打球音を変える：最小・最大・それ以外
+    static func hitSound(malletRadius r: CGFloat) -> SoundPlayer.Effect {
+        // ピンチの端で止めた大きさを「最小」「最大」とみなす（小数の誤差ぶんの余裕）
+        let tolerance = 0.5 * Board.unit
+        if r <= GameEngine.minMalletRadius + tolerance { return .smallMalletHit }
+        if r >= GameEngine.maxMalletRadius - tolerance { return .bigMalletHit }
+        return .middleMalletHit
     }
 
     private func shake(_ strength: CGFloat) {

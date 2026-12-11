@@ -5,10 +5,13 @@ import AVFoundation
 final class SoundPlayer {
     static let shared = SoundPlayer()
 
+    /// rawValue は Resources/Sounds の mp3 のファイル名
     enum Effect: String, CaseIterable {
-        case wallBounce = "wall_bounce"
-        case malletBounce = "mallet_bounce"
-        case point = "point_sound"
+        case wallBounce = "wall_sound"              // パックが壁で跳ね返った
+        case smallMalletHit = "small_mallet_sound"  // 最小のマレットで打った
+        case middleMalletHit = "middle_mallet_sound" // 最小・最大以外の大きさで打った
+        case bigMalletHit = "big_mallet_sound"      // 最大のマレットで打った
+        case point = "score_sound"                  // 得点が入った
     }
 
     private let voicesPerEffect = 4

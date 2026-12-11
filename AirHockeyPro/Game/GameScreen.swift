@@ -33,10 +33,16 @@ struct GameScreen: View {
     /// 2 人対戦では両プレイヤーから読めるよう横向き。CPU 対戦では人の向き
     private var overlayRotation: Double { isCPUMatch ? 0 : 90 }
 
-    // 左側の操作列（中断ボタン・得点・中断ボタン）の位置（盤面座標）。右側には残り時間
+    // 得点の列の位置（盤面座標）
     private let sideColumnX: CGFloat = 64.5
-    private let rightColumnX: CGFloat = 834.5
-    private let pauseButtonOffset: CGFloat = 288
+
+    /// 得点の間に出す情報：時間制なら残り時間、先取点の試合なら何点先取か
+    private var scoreInfo: ScoreBoard.Info {
+        if let seconds = controller.remainingSeconds {
+            return .countdown(seconds: seconds, overtime: controller.isSuddenDeath)
+        }
+        return .points(rules.targetScore ?? 10)
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -46,7 +52,7 @@ struct GameScreen: View {
             ZStack(alignment: .topLeading) {
                 // 台とマレット・パック（速いショットやゴールで揺れる）
                 ZStack {
-                    GameTableView()
+                    GameTableView(showsTopPauseBase: !isCPUMatch)
                     GameViewRepresentable(controller: controller)
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
@@ -71,15 +77,10 @@ struct GameScreen: View {
                 PlayerNameLabel(name: player2, space: space)
                     .position(space.point(Board.center.x, 2 * midY - 182.5))
 
-                // 得点
-                ScoreBoard(score1: controller.score1, score2: controller.score2, space: space)
+                // 得点（間に残り時間か先取点）
+                ScoreBoard(score1: controller.score1, score2: controller.score2,
+                           info: scoreInfo, space: space)
                     .position(space.point(sideColumnX, midY))
-
-                // 残り時間（時間制のとき）
-                if let seconds = controller.remainingSeconds {
-                    TimerBoard(seconds: seconds, isSuddenDeath: controller.isSuddenDeath, space: space)
-                        .position(space.point(rightColumnX, midY))
-                }
 
                 // GOAL! などの知らせ
                 if let banner = controller.banner {
@@ -89,14 +90,14 @@ struct GameScreen: View {
                         .transition(.scale(scale: 0.4).combined(with: .opacity))
                 }
 
-                // 中断ボタン（得点の上下）。CPU 対戦では CPU 側（上）のボタンは出さない
+                // 中断ボタン（右上が上側、左下が下側のプレイヤー用）。CPU 対戦では CPU 側（上）は出さない
                 if !isCPUMatch {
                     PauseCircleButton(space: space) { controller.pause() }
-                        .position(space.point(sideColumnX, midY - pauseButtonOffset))
+                        .position(space.point(PauseButtonPosition.top))
                         .disabled(controller.isPaused)
                 }
                 PauseCircleButton(space: space) { controller.pause() }
-                    .position(space.point(sideColumnX, midY + pauseButtonOffset))
+                    .position(space.point(PauseButtonPosition.bottom))
                     .disabled(controller.isPaused)
 
                 if controller.isPaused {

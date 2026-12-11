@@ -102,8 +102,8 @@ final class GameEngine {
     // MARK: - イベント
 
     var onWallBounce: (() -> Void)?
-    /// マレットがパックを打った（打ち返した速さ）
-    var onMalletHit: ((_ speed: CGFloat) -> Void)?
+    /// マレットがパックを打った（打ち返した速さ, 打ったマレットの半径）
+    var onMalletHit: ((_ speed: CGFloat, _ malletRadius: CGFloat) -> Void)?
     /// ゴールが決まった。パックは止まるので、演出のあと serve() で再開する。
     /// topGoal は上のゴール（赤側）に入ったとき true ＝ プレイヤー2 の得点。試合が決まったかは isOver
     var onGoal: ((_ score1: Int, _ score2: Int, _ topGoal: Bool) -> Void)?
@@ -210,6 +210,8 @@ final class GameEngine {
         let substeps = max(1, Int((speed / Self.puckRadius).rounded(.up)))
         var redTouching = false
         var blueTouching = false
+        /// このフレームで触れ始めたマレットの半径（音の鳴らし分けに使う）
+        var hitRadius: CGFloat?
 
         for _ in 0..<substeps {
             puck.x += velocity.dx / CGFloat(substeps)
@@ -222,18 +224,20 @@ final class GameEngine {
             }
 
             if collide(with: red, fallbackAngle: .pi / 2) {
+                if !redTouching && !redWasTouching { hitRadius = red.radius }
                 redTouching = true
                 lastHitTop = true
             }
             if collide(with: blue, fallbackAngle: -.pi / 2) {
+                if !blueTouching && !blueWasTouching { hitRadius = blue.radius }
                 blueTouching = true
                 lastHitTop = false
             }
         }
 
         // 触れ始めた瞬間だけ知らせる（音・画面の揺れ）
-        if (redTouching && !redWasTouching) || (blueTouching && !blueWasTouching) {
-            onMalletHit?(hypot(velocity.dx, velocity.dy))
+        if let radius = hitRadius {
+            onMalletHit?(hypot(velocity.dx, velocity.dy), radius)
         }
         redWasTouching = redTouching
         blueWasTouching = blueTouching

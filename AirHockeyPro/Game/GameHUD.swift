@@ -3,25 +3,50 @@ import SwiftUI
 // 対戦画面の表示部品（得点・名前・中断ボタン）。寸法は盤面座標（900 x 1300）。
 
 // MARK: - 得点表示（左側の縦長カプセル。上が赤＝プレイヤー1、下が青＝プレイヤー2）
+// 赤と青の間に、時間制なら残り時間（COUNTDOWN）、先取点の試合なら何点先取か（POINT）を出す。
 
 struct ScoreBoard: View {
+    /// 得点の間に出す情報
+    enum Info: Equatable {
+        /// 先取点の試合：何点先取か
+        case points(Int)
+        /// 時間制：残り秒数。overtime は時間切れ同点からの延長戦
+        case countdown(seconds: Int, overtime: Bool)
+    }
+
     let score1: Int
     let score2: Int
+    let info: Info
     let space: BoardSpace
 
-    static let size = CGSize(width: 113, height: 401)
+    static let size = CGSize(width: 113, height: 543)
+    private static let padding: CGFloat = 11
+    private static let spacing: CGFloat = 15
+    /// 情報欄の白い枠の幅と、ラベル（POINT など）の欄の幅
+    private static let boxWidth: CGFloat = 62
+    private static let labelWidth: CGFloat = size.width - padding * 2 - boxWidth
+
+    /// 情報欄の高さ（残り時間は 4 桁ぶん長い）
+    private var infoHeight: CGFloat {
+        switch info {
+        case .points: return 71
+        case .countdown: return 132
+        }
+    }
 
     var body: some View {
-        VStack(spacing: space.length(16)) {
+        VStack(spacing: space.length(Self.spacing)) {
             pill(score: score1, color: Palette.redDark)
+            infoRow
+                .frame(height: space.length(infoHeight))
             pill(score: score2, color: Palette.blueDark)
         }
-        .padding(space.length(13))
+        .padding(space.length(Self.padding))
         .frame(width: space.length(Self.size.width), height: space.length(Self.size.height))
         .background(Capsule().fill(.black))
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("得点 \(score1) 対 \(score2)")
+        .accessibilityLabel(accessibilityText)
     }
 
     private func pill(score: Int, color: Color) -> some View {
@@ -40,61 +65,103 @@ struct ScoreBoard: View {
                 }
             }
     }
+
+    // MARK: 情報欄（ラベル + 白い枠の数字）
+
+    private var infoRow: some View {
+        HStack(spacing: 0) {
+            // 寝かせる前の長さを情報欄の高さに収め、長いラベルは文字を縮める
+            Text(label)
+                .font(.system(size: space.length(26), weight: .bold).width(.condensed))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .frame(width: space.length(infoHeight - 10), height: space.length(30))
+                .rotationEffect(.degrees(-90))
+                .frame(width: space.length(Self.labelWidth))
+                // デザインでは黒い縁にかかる位置
+                .offset(x: space.length(-6))
+
+            RoundedRectangle(cornerRadius: space.length(7))
+                .fill(.white)
+                .overlay(infoDigits)
+                .frame(width: space.length(Self.boxWidth))
+        }
+    }
+
+    private var label: String {
+        switch info {
+        case .points: return "POINT"
+        case .countdown(_, let overtime): return overtime ? "OVERTIME" : "COUNTDOWN"
+        }
+    }
+
+    /// 白い枠の中の表示。得点と同じく反時計回りに 90° 寝かせる（上の位ほど下）
+    @ViewBuilder
+    private var infoDigits: some View {
+        let digit = LCDDigit.size
+        let gap: CGFloat = 2.5
+        switch info {
+        case .points(let target):
+            // 得点の 7 セグと見分けやすいよう、先取点は太い文字で出す
+            Text("\(target)")
+                .font(.system(size: space.length(48), weight: .heavy).width(.condensed))
+                .foregroundStyle(.black)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .frame(width: space.length(60), height: space.length(52))
+                .rotationEffect(.degrees(-90))
+
+        case .countdown(let seconds, let overtime):
+            // 延長戦と残り 10 秒からは赤
+            let color = overtime || seconds <= 10 ? Palette.redDark : Color.black
+            let shown = overtime ? 0 : max(0, min(seconds, 99 * 60 + 59))
+            let minutes = shown / 60, rest = shown % 60
+            let colonWidth: CGFloat = 10
+            HStack(spacing: space.length(gap)) {
+                LCDDigit(digit: minutes / 10, color: color, space: space)
+                LCDDigit(digit: minutes % 10, color: color, space: space)
+                VStack(spacing: space.length(12)) {
+                    Circle().fill(color)
+                    Circle().fill(color)
+                }
+                .frame(width: space.length(4.5), height: space.length(21))
+                .frame(width: space.length(colonWidth))
+                LCDDigit(digit: rest / 10, color: color, space: space)
+                LCDDigit(digit: rest % 10, color: color, space: space)
+            }
+            .frame(width: space.length(digit.width * 4 + colonWidth + gap * 4), height: space.length(digit.height))
+            .rotationEffect(.degrees(-90))
+        }
+    }
+
+    private var accessibilityText: String {
+        let score = "得点 \(score1) 対 \(score2)"
+        switch info {
+        case .points(let target):
+            return "\(score)、\(target) 点先取"
+        case .countdown(let seconds, let overtime):
+            return overtime ? "\(score)、延長戦" : "\(score)、残り \(seconds) 秒"
+        }
+    }
 }
 
-// MARK: - 残り時間（時間制のとき右側に出す。得点と同じく盤面の右側から読む向き）
-
-struct TimerBoard: View {
-    let seconds: Int
-    let isSuddenDeath: Bool
+/// 白い枠の中の 7 セグメント数字（残り時間）。
+/// 得点の数字と同じく、消灯中のセグメントも薄いグレーで描き、その上に点灯中のセグメントを重ねる
+struct LCDDigit: View {
+    let digit: Int
+    let color: Color
     let space: BoardSpace
 
-    static let size = CGSize(width: 113, height: 250)
-    private static let colonWidth: CGFloat = 12
-    private static let spacing: CGFloat = 6
-
-    /// 残り 10 秒からは赤く
-    private var fill: Color {
-        isSuddenDeath || seconds <= 10 ? Palette.redDark : Palette.frame
-    }
+    /// 寝かせる前の 1 桁の大きさ（盤面座標）
+    static let size = CGSize(width: 22.5, height: 41)
 
     var body: some View {
         ZStack {
-            Capsule().fill(.black)
-            Capsule().fill(fill).padding(space.length(13))
-
-            if isSuddenDeath {
-                Text("延長")
-                    .font(.system(size: space.length(40), weight: .black))
-                    .foregroundStyle(.white)
-                    .fixedSize()
-                    .rotationEffect(.degrees(-90))
-            } else {
-                let digit = SevenSegmentNumber.digitSize
-                let width = digit.width * 3 + Self.colonWidth + Self.spacing * 3
-                HStack(spacing: space.length(Self.spacing)) {
-                    SevenSegmentDigit(digit: min(seconds / 60, 9))
-                    colon
-                    SevenSegmentDigit(digit: (seconds % 60) / 10)
-                    SevenSegmentDigit(digit: seconds % 10)
-                }
-                .frame(width: space.length(width), height: space.length(digit.height))
-                .rotationEffect(.degrees(-90))
-            }
+            SevenSegmentShape(lit: Set(0..<7)).fill(.black.opacity(0.1))
+            SevenSegmentShape(lit: SevenSegmentShape.segments(for: digit)).fill(color)
         }
         .frame(width: space.length(Self.size.width), height: space.length(Self.size.height))
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isSuddenDeath ? "延長戦" : "残り \(seconds) 秒")
-    }
-
-    private var colon: some View {
-        VStack(spacing: space.length(14)) {
-            Circle().fill(.white)
-            Circle().fill(.white)
-        }
-        .frame(width: space.length(Self.colonWidth * 0.7), height: space.length(36))
-        .frame(width: space.length(Self.colonWidth))
     }
 }
 
