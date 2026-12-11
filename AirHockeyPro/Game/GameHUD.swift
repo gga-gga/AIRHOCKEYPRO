@@ -32,8 +32,8 @@ struct ScoreBoard: View {
 }
 
 /// 2 桁の 7 セグメント数字。消灯中のセグメントもうっすら表示する。
-/// デザインに合わせて数字を横向き（時計回りに 90°）に寝かせ、
-/// 十の位を上・一の位を下に並べる。盤面の左側から読む向き（ポーズメニューと同じ）。
+/// デザインに合わせて数字を横向き（反時計回りに 90°）に寝かせ、
+/// 十の位を下・一の位を上に並べる。盤面の右側から読む向き。
 struct SevenSegmentNumber: View {
     let value: Int
     let space: BoardSpace
@@ -50,7 +50,7 @@ struct SevenSegmentNumber: View {
             SevenSegmentDigit(digit: clamped % 10)
         }
         .frame(width: space.length(width), height: space.length(Self.digitSize.height))
-        .rotationEffect(.degrees(90))
+        .rotationEffect(.degrees(-90))
     }
 }
 
