@@ -56,7 +56,10 @@ struct HistoryView: View {
             CircleIconButton(systemName: "arrow.left", accessibilityLabel: "戻る", space: space, action: onBack)
                 .position(space.point(80, 84))
         }
-        .onAppear { appeared = true }
+        .onAppear {
+            appeared = true
+            BGMPlayer.shared.play(.menu)   // HOME から来たときは同じ曲が続く
+        }
     }
 
     private func row(_ record: MatchRecord, space: BoardSpace) -> some View {

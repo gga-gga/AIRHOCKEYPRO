@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// タイトル画面。アプリを起動したときだけ出す（結果画面の MENU からは初期画面に戻る）。
+/// タイトル画面。アプリを起動したときだけ出す（結果画面の HOME からは HOME 画面に戻る）。
 ///
 /// - 0.0 秒：赤い帯が左から、青い帯が右から差し込む
 /// - 0.45 秒：赤い帯の上に AIR HOCKEY が叩きつけられる（白い光・輪・画面の揺れ）
@@ -68,6 +68,7 @@ struct TitleView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { sound.play(.whoosh) }
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.logoTime) { sound.play(.titleHit) }
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.badgeTime) { sound.play(.resultScore) }
+            BGMPlayer.shared.play(.title, fadeIn: 0.1)
         }
     }
 
@@ -76,6 +77,7 @@ struct TitleView: View {
         tapTime = Date().timeIntervalSince(startDate)
         SoundPlayer.shared.play(.button)
         SoundPlayer.shared.play(.whoosh)
+        BGMPlayer.shared.stop(fade: Self.exitLength)
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.exitLength) { onStart() }
     }
 

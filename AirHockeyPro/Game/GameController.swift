@@ -87,6 +87,8 @@ final class GameController: ObservableObject {
 
     /// 時間制で「ピッ」と鳴らし始める残り秒数
     static let tickFrom = 5
+    /// 時間制で BGM に緊張の層を重ねる残り秒数
+    static let tensionFrom = 10
 
     let countdown = CountdownClock()
     let callout = CalloutClock()
@@ -129,6 +131,10 @@ final class GameController: ObservableObject {
             if (1...Self.tickFrom).contains(seconds) {
                 SoundPlayer.shared.play(.tick)
             }
+            // 残り 10 秒から曲に緊張の層を重ねる
+            if seconds <= Self.tensionFrom {
+                BGMPlayer.shared.setTension(true)
+            }
         }
         engine.onTimeUp = { [weak self] in
             self?.handleTimeUp()
@@ -154,6 +160,7 @@ final class GameController: ObservableObject {
         let stepNow = Int(floor(now / Self.countdownStep))
         if stepNow > stepBefore && stepNow >= 0 && stepNow <= count {
             SoundPlayer.shared.play(stepNow < count ? .countdown : .go)
+            if stepNow == count { BGMPlayer.shared.play(.play, fadeIn: 0.05) }   // GO! で対戦の曲
         }
 
         if now >= Self.goTime + Self.launchDelay {
@@ -170,16 +177,19 @@ final class GameController: ObservableObject {
     func pause() {
         guard phase != .finished else { return }
         isPaused = true
+        BGMPlayer.shared.setPausedByGame(true)
     }
 
     func resume() {
         isPaused = false
+        BGMPlayer.shared.setPausedByGame(false)
     }
 
     // MARK: - ゴール
 
     private func handleGoal(score1 s1: Int, score2 s2: Int, player1Scored: Bool) {
         SoundPlayer.shared.play(.point)
+        BGMPlayer.shared.setDucked(true)   // GOAL! とスロー再生のあいだは曲を小さく
         score1 = s1
         score2 = s2
         show(.goal(player1Scored: player1Scored), for: Self.goalBannerDuration)
@@ -236,6 +246,7 @@ final class GameController: ObservableObject {
         if engine.isOver {
             finish(after: 0.3)
         } else {
+            BGMPlayer.shared.setDucked(false)
             phase = .playing
             engine.serve()
         }
@@ -245,6 +256,11 @@ final class GameController: ObservableObject {
 
     private func handleTimeUp() {
         SoundPlayer.shared.play(engine.isOver ? .timeUp : .overtime)
+        if engine.isOver {
+            BGMPlayer.shared.stop(fade: 0.15)
+        } else {
+            BGMPlayer.shared.setTension(true)   // 延長戦は次の 1 点で決まる
+        }
         if engine.isOver {
             show(.timeUp, for: .infinity)
             finish(after: 1.5)
@@ -279,6 +295,7 @@ final class GameController: ObservableObject {
 
     private func finish(after delay: Double) {
         phase = .finished
+        BGMPlayer.shared.stop(fade: 0.4)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
             self.onFinish?(self.engine.score1, self.engine.score2)

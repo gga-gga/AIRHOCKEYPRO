@@ -16,7 +16,7 @@ final class SoundPlayer {
         case go = "go_sound"                        // 試合開始の GO!
         // ここから下は iOS 版で追加した音
         case button = "button_sound"                // ボタンを押した（OtoLogic の素材）
-        case intro = "intro_sound"                  // 対戦カード（START と対戦画面の間の 2.5 秒）
+        case intro = "intro_sound"                  // 対戦カード（対戦画面の前の 2.5 秒）
         case overtime = "overtime_sound"            // 時間切れで同点 → OVERTIME
         case timeUp = "timeup_sound"                // 時間切れで決着 → TIME UP
         case titleHit = "title_hit_sound"           // タイトル画面：ロゴが叩きつけられる

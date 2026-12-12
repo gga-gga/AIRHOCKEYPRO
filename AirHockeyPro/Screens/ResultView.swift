@@ -4,8 +4,8 @@ import SwiftUI
 ///
 /// - 勝った側は大きな帯に WIN と名前（長い名前は 2 行に折り返す）
 /// - その下に得点（対戦画面の得点の列を横にしたもの）
-/// - 負けた側は細く暗い帯に LOSE と名前。いちばん下に MENU
-/// - 出てくるときは、勝った側の帯が差し込み → WIN（帯の中で輪が広がる）→ 得点 → 負けた側の帯 → MENU の順
+/// - 負けた側は細く暗い帯に LOSE と名前。いちばん下に HOME
+/// - 出てくるときは、勝った側の帯が差し込み → WIN（帯の中で輪が広がる）→ 得点 → 負けた側の帯 → HOME の順
 struct ResultView: View {
     let result: MatchResult
     let onBack: () -> Void
@@ -21,6 +21,8 @@ struct ResultView: View {
     private static let winPopTime = 0.25
     /// 得点が出る時刻
     private static let scorePopTime = 0.45
+    /// 結果の曲を鳴らし始める時刻（WIN の音が鳴り終わってから）
+    private static let musicDelay = 1.6
 
     // 帯の位置（900 x 1300 の座標）
     private static let winnerBand: ClosedRange<CGFloat> = 280...680
@@ -41,6 +43,11 @@ struct ResultView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.scorePopTime) { SoundPlayer.shared.play(.resultScore) }
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.introLength) { isSettled = true }
         }
+        // WIN の音が鳴り終わってから結果の曲（すぐ HOME を押したら鳴らさない）
+        .task {
+            try? await Task.sleep(for: .seconds(Self.musicDelay))
+            if !Task.isCancelled { BGMPlayer.shared.play(.result) }
+        }
     }
 
     private func content(_ space: BoardSpace, t: Double) -> some View {
@@ -59,7 +66,7 @@ struct ResultView: View {
 
             let buttonT = Ease.clamp((t - 0.9) / 0.3)
             let winnerDark = player1Won ? Palette.redDark : Palette.blueDark
-            BigCapsuleButton(title: "MENU", left: winnerDark, right: winnerDark, space: space, action: onBack)
+            BigCapsuleButton(title: "HOME", left: winnerDark, right: winnerDark, space: space, action: onBack)
                 .opacity(buttonT)
                 .offset(y: space.length(20 * (1 - Ease.outCubic(buttonT))))
                 .position(space.point(450, 1130))
