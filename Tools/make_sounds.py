@@ -197,10 +197,10 @@ def vs_hit():
     x[:len(noise)] += 0.5 * lowpass(noise, 900) * env(nt, 0.0008, 0.015)
     return x
 
-# ---- 対戦カード画面（2 秒）：帯が差し込む「シュッ、シュッ」→ VS の「ドン・カーン」
-#      → 1 秒ほどかけて駆け上がり、対戦画面に切り替わる瞬間に切れる
+# ---- 対戦カード画面（2.5 秒）：帯が差し込む「シュッ、シュッ」→ VS の重低音
+#      → 最後の 1 秒ほどで駆け上がり、対戦画面に切り替わる瞬間に切れる
 def intro():
-    dur = 2.0; n = int(SR * dur)
+    dur = 2.5; n = int(SR * dur)
     x = np.zeros(n)
     def put(start, sig, gain=1.0):
         i = int(start * SR); x[i:i + len(sig)] += gain * sig[:n - i]
@@ -208,7 +208,7 @@ def intro():
     put(0.00, w, 0.35)
     put(0.10, w, 0.30)
     v = vs_hit(); put(0.45, v / np.max(np.abs(v)), 1.0)
-    r = start(stab=False); put(1.05, r / np.max(np.abs(r)), 0.7)
+    r = start(stab=False); put(1.55, r / np.max(np.abs(r)), 0.7)
     return x
 
 # ---- タイトル画面：ロゴが叩きつけられる音。VS と同じ重低音に、明るい和音の「ジャーン」とシンバルを重ねる
@@ -227,6 +227,12 @@ def title_hit():
     x += 0.25 * (noise - lowpass(noise, 4000)) * env(t, 0.002, 0.35)
     return x
 
+# ---- 時間制の残り 5 秒：得点板の「ピッ」（1 秒ごと）
+def tick():
+    dur = 0.12; n = int(SR * dur); t = np.arange(n) / SR
+    x = np.sin(2 * np.pi * 1760 * t) + 0.3 * np.sin(2 * np.pi * 3520 * t)
+    return x * np.clip(t / 0.003, 0, 1) * np.clip((0.07 - t) / 0.01, 0, 1)
+
 def fresh(fn):
     """音ごとに乱数を同じ種から始める（書き出す順番で音が変わらないように）"""
     global rng
@@ -241,4 +247,5 @@ for out in sys.argv[1:]:
     write(out + '/score_pop_sound.wav', fresh(score_pop), peak=0.25)
     write(out + '/win_sound.wav', fresh(win), peak=0.85)
     write(out + '/title_hit_sound.wav', fresh(title_hit), peak=0.8)
+    write(out + '/tick_sound.wav', fresh(tick), peak=0.3)
     print('wrote', out)

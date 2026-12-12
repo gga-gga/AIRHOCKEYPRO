@@ -4,6 +4,12 @@ import SwiftUI
 
 // MARK: - 得点表示（左側の縦長カプセル。上が赤＝プレイヤー1、下が青＝プレイヤー2）
 // 赤と青の間に、時間制なら残り時間（COUNTDOWN）、先取点の試合なら何点先取か（POINT）を出す。
+//
+// 本物の電光の得点板のように動かす：
+// - 得点が入ると、セグメントが一瞬ばらばらに点き → 新しい数字が 3 回点滅し、カプセルが弾んで光が引く
+// - 残り時間は液晶らしく、古い数字が少し残って消える。コロンは 1 秒ごとに点滅
+// - 残り 10 秒からは赤。1 秒ごとに枠が赤く光って数字が弾む。0 になったら点滅
+// - 先取点の試合で、どちらかがあと 1 点になったら、その側の色で枠が脈打つ
 
 struct ScoreBoard: View {
     /// 得点の間に出す情報
@@ -14,10 +20,26 @@ struct ScoreBoard: View {
         case countdown(seconds: Int, overtime: Bool)
     }
 
+    /// 先取点の試合で、次の 1 点で勝ちが決まる側（あと 1 点）
+    struct MatchPoint: Equatable {
+        var red = false
+        var blue = false
+        static let none = MatchPoint()
+    }
+
     let score1: Int
     let score2: Int
     let info: Info
+    let matchPoint: MatchPoint
     let space: BoardSpace
+
+    init(score1: Int, score2: Int, info: Info, matchPoint: MatchPoint = .none, space: BoardSpace) {
+        self.score1 = score1
+        self.score2 = score2
+        self.info = info
+        self.matchPoint = matchPoint
+        self.space = space
+    }
 
     static let size = CGSize(width: 113, height: 543)
     private static let padding: CGFloat = 11
@@ -30,6 +52,15 @@ struct ScoreBoard: View {
     /// カプセルの外側の縁〜白い枠の黒い帯の中央までのずれ
     private static let labelStripCenterOffset: CGFloat = -padding / 2
 
+    // 得点が入った・残り時間が減った時刻（演出の起点）
+    @State private var score1ChangedAt = Date.distantPast
+    @State private var score2ChangedAt = Date.distantPast
+    @State private var tickAt = Date.distantPast
+    @State private var previousSeconds: Int?
+    /// この時刻まではアニメーションを毎フレーム描く。過ぎたら止めて電池を節約する
+    @State private var liveUntil = Date.distantPast
+    @State private var wake = false
+
     /// 情報欄の高さ（残り時間は 4 桁ぶん長い）
     private var infoHeight: CGFloat {
         switch info {
@@ -38,41 +69,61 @@ struct ScoreBoard: View {
         }
     }
 
-    var body: some View {
-        VStack(spacing: space.length(Self.spacing)) {
-            pill(score: score1, color: Palette.redDark)
-            infoRow
-                .frame(height: space.length(infoHeight))
-            pill(score: score2, color: Palette.blueDark)
+    /// 止めずに描き続ける表示（残り 0 の点滅、あと 1 点の脈打ち）
+    private var isAlwaysLive: Bool {
+        switch info {
+        case .points: return matchPoint.red || matchPoint.blue
+        case .countdown(let seconds, let overtime): return !overtime && seconds <= 0
         }
-        .padding(space.length(Self.padding))
-        .frame(width: space.length(Self.size.width), height: space.length(Self.size.height))
-        .background(Capsule().fill(.black))
+    }
+
+    var body: some View {
+        let _ = wake
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: !isAlwaysLive && Date() >= liveUntil)) { context in
+            let now = context.date
+            VStack(spacing: space.length(Self.spacing)) {
+                ScorePill(score: score1, color: Palette.redDark, glow: Palette.redLight,
+                          elapsed: now.timeIntervalSince(score1ChangedAt), space: space)
+                infoRow(now: now)
+                    .frame(height: space.length(infoHeight))
+                ScorePill(score: score2, color: Palette.blueDark, glow: Palette.blueLight,
+                          elapsed: now.timeIntervalSince(score2ChangedAt), space: space)
+            }
+            .padding(space.length(Self.padding))
+            .frame(width: space.length(Self.size.width), height: space.length(Self.size.height))
+            .background(Capsule().fill(.black))
+        }
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
+        .onChange(of: score1) { _, _ in
+            score1ChangedAt = .now
+            keepLive(for: ScorePill.duration)
+        }
+        .onChange(of: score2) { _, _ in
+            score2ChangedAt = .now
+            keepLive(for: ScorePill.duration)
+        }
+        .onChange(of: info) { old, new in
+            guard case .countdown(let before, _) = old, case .countdown(let now, _) = new,
+                  before != now else { return }
+            previousSeconds = before
+            tickAt = .now
+            keepLive(for: 1.05)
+        }
     }
 
-    private func pill(score: Int, color: Color) -> some View {
-        Capsule()
-            .fill(color)
-            .overlay(SevenSegmentNumber(value: score, space: space))
-            // 得点が入ったら弾むように大きくなって光る
-            .keyframeAnimator(initialValue: CGFloat(1), trigger: score) { content, scale in
-                content
-                    .scaleEffect(scale)
-                    .brightness(Double(scale - 1) * 1.2)
-            } keyframes: { _ in
-                KeyframeTrack {
-                    CubicKeyframe(1.3, duration: 0.14)
-                    SpringKeyframe(1, duration: 0.55, spring: .bouncy)
-                }
-            }
+    /// しばらく毎フレーム描く。終わったら描き直して TimelineView を止める
+    private func keepLive(for seconds: Double) {
+        let until = Date.now.addingTimeInterval(seconds)
+        guard until > liveUntil else { return }
+        liveUntil = until
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds + 0.05) { wake.toggle() }
     }
 
     // MARK: 情報欄（ラベル + 白い枠の数字）
 
-    private var infoRow: some View {
+    private func infoRow(now: Date) -> some View {
         HStack(spacing: 0) {
             // 寝かせる前の長さを情報欄の高さに収め、長いラベルは文字を縮める。
             // 位置は黒い縁の外側から白い枠までの黒い帯の中央
@@ -84,9 +135,7 @@ struct ScoreBoard: View {
                 .frame(width: space.length(Self.labelWidth))
                 .offset(x: space.length(Self.labelStripCenterOffset))
 
-            RoundedRectangle(cornerRadius: space.length(7))
-                .fill(.white)
-                .overlay(infoDigits)
+            infoBox(now: now)
                 .frame(width: space.length(Self.boxWidth))
         }
     }
@@ -98,41 +147,66 @@ struct ScoreBoard: View {
         }
     }
 
-    /// 白い枠の中の表示。得点と同じく反時計回りに 90° 寝かせる（上の位ほど下）
+    /// 白い枠と、その中の表示。得点と同じく反時計回りに 90° 寝かせる（上の位ほど下）
     @ViewBuilder
-    private var infoDigits: some View {
-        let digit = LCDDigit.size
-        let gap: CGFloat = 2.5
+    private func infoBox(now: Date) -> some View {
+        let shape = RoundedRectangle(cornerRadius: space.length(7))
+        let clock = now.timeIntervalSinceReferenceDate
         switch info {
         case .points(let target):
-            // 得点の 7 セグと見分けやすいよう、先取点は太い文字で出す（白い枠の中央）
-            CenteredText(text: "\(target)", font: AppFont.teko(size: space.length(64), weight: 600))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .frame(width: space.length(62), height: space.length(92))
-                .rotationEffect(.degrees(-90))
+            // あと 1 点の側の色で枠が脈打ち、数字がゆっくり点滅する（両方なら赤と青が交互）
+            let pulsing = matchPoint.red || matchPoint.blue
+            let pulseColor = matchPoint.red && matchPoint.blue
+                ? (Int(clock * 2) % 2 == 0 ? Palette.redLight : Palette.blueLight)
+                : (matchPoint.red ? Palette.redLight : Palette.blueLight)
+            let pulse = 0.5 + 0.5 * sin(clock * .pi * 3)
+            shape
+                .fill(.white)
+                .overlay {
+                    // 得点の 7 セグと見分けやすいよう、先取点は太い文字で出す（白い枠の中央）
+                    CenteredText(text: "\(target)", font: AppFont.teko(size: space.length(64), weight: 600))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .frame(width: space.length(62), height: space.length(92))
+                        .rotationEffect(.degrees(-90))
+                        .opacity(pulsing && clock.truncatingRemainder(dividingBy: 1) >= 0.7 ? 0.3 : 1)
+                }
+                .overlay {
+                    if pulsing {
+                        shape
+                            .inset(by: -space.length(2))
+                            .stroke(pulseColor, lineWidth: space.length(3 + 3 * pulse))
+                            .shadow(color: pulseColor, radius: space.length(9 * pulse))
+                    }
+                }
 
         case .countdown(let seconds, let overtime):
-            // 延長戦と残り 10 秒からは赤
-            let color = overtime || seconds <= 10 ? Palette.redDark : Color.black
-            let shown = overtime ? 0 : max(0, min(seconds, 99 * 60 + 59))
-            let minutes = shown / 60, rest = shown % 60
-            let colonWidth: CGFloat = 10
-            HStack(spacing: space.length(gap)) {
-                LCDDigit(digit: minutes / 10, color: color, space: space)
-                LCDDigit(digit: minutes % 10, color: color, space: space)
-                VStack(spacing: space.length(12)) {
-                    Circle().fill(color)
-                    Circle().fill(color)
-                }
-                .frame(width: space.length(4.5), height: space.length(21))
-                .frame(width: space.length(colonWidth))
-                LCDDigit(digit: rest / 10, color: color, space: space)
-                LCDDigit(digit: rest % 10, color: color, space: space)
-            }
-            .frame(width: space.length(digit.width * 4 + colonWidth + gap * 4), height: space.length(digit.height))
-            .rotationEffect(.degrees(-90))
+            let low = overtime || seconds <= 10
+            let zero = !overtime && seconds <= 0
+            let dt = now.timeIntervalSince(tickAt)
+            // 0 になったら 1 秒に 2 回点滅
+            let blinkOn = Int(clock * 4) % 2 == 0
+            // 残り 10 秒からは 1 秒ごとに赤く光って弾む
+            let flash = low && !zero && dt >= 0 && dt < 0.35 ? 0.55 * (1 - dt / 0.35) : 0
+            let pop = low && !zero && dt >= 0 && dt < 0.25 ? 1 + 0.14 * (1 - dt / 0.25) : 1
+            shape
+                .fill(.white)
+                .overlay(shape.fill(Color(hex: 0xFF8A8A)).opacity(zero ? (blinkOn ? 0.35 : 0) : flash))
+                .overlay(
+                    ClockDigits(seconds: seconds, previous: previousSeconds, overtime: overtime,
+                                elapsed: dt, color: low ? Palette.redDark : .black,
+                                colonOn: colonOn(low: low, zero: zero, blinkOn: blinkOn, elapsed: dt),
+                                visibility: zero ? (blinkOn ? 1 : 0.15) : 1, space: space)
+                        .scaleEffect(pop)
+                )
         }
+    }
+
+    /// コロンの点滅：普段は 1 秒ごと、残り 10 秒からは 0.5 秒ごと。止まっているあいだ（中断中など）は点けたまま
+    private func colonOn(low: Bool, zero: Bool, blinkOn: Bool, elapsed dt: Double) -> Bool {
+        if zero { return blinkOn }
+        guard dt >= 0, dt < 1 else { return true }
+        return low ? dt.truncatingRemainder(dividingBy: 0.5) < 0.25 : dt < 0.5
     }
 
     private var accessibilityText: String {
@@ -146,22 +220,170 @@ struct ScoreBoard: View {
     }
 }
 
-/// 白い枠の中の 7 セグメント数字（残り時間）。
-/// 得点の数字と同じく、消灯中のセグメントも薄いグレーで描き、その上に点灯中のセグメントを重ねる
-struct LCDDigit: View {
-    let digit: Int
+// MARK: - 得点のカプセル
+
+private struct ScorePill: View {
+    let score: Int
     let color: Color
+    let glow: Color
+    /// 得点が入ってからの秒数
+    let elapsed: Double
+    let space: BoardSpace
+
+    /// 得点が入ったときの演出の長さ
+    static let duration = 0.9
+    /// セグメントがばらばらに点く時間と、そのあと新しい数字が点滅する時間
+    private static let scrambleTime = 0.14
+    private static let blinkEnd = 0.62
+
+    var body: some View {
+        let dt = elapsed
+        let live = dt >= 0 && dt < Self.duration
+        Capsule()
+            .fill(color)
+            .overlay(Capsule().fill(.white).opacity(live && dt < 0.5 ? 0.35 * (1 - dt / 0.5) : 0))
+            .overlay(digits(dt: dt, live: live))
+            .shadow(color: glow.opacity(live ? 1 : 0), radius: space.length(live ? 20 * (1 - dt / Self.duration) : 0))
+            .scaleEffect(scale(dt: dt, live: live))
+    }
+
+    /// 0.14 秒でふくらみ、そのあと揺れながら戻る
+    private func scale(dt: Double, live: Bool) -> CGFloat {
+        guard live else { return 1 }
+        if dt < Self.scrambleTime { return 1 + 0.22 * dt / Self.scrambleTime }
+        let u = dt - Self.scrambleTime
+        return 1 + 0.22 * exp(-u * 7) * cos(u * 13)
+    }
+
+    private func digits(dt: Double, live: Bool) -> some View {
+        let clamped = max(0, min(score, 99))
+        var tens = SegmentAlpha.of(clamped >= 10 ? clamped / 10 : nil)
+        var ones = SegmentAlpha.of(clamped % 10)
+        if live && dt < Self.scrambleTime {
+            // 0.035 秒ごとに、でたらめなセグメントが点く
+            let frame = Int(dt / 0.035)
+            tens = (0..<7).map { SegmentAlpha.noise(frame * 7 + $0 + score * 13) > 0.45 ? 1.0 : 0.0 }
+            ones = (0..<7).map { SegmentAlpha.noise(frame * 11 + $0 + score * 17) > 0.4 ? 1.0 : 0.0 }
+        } else if live && dt < Self.blinkEnd {
+            // 0.08 秒点いて 0.08 秒消えるのを 3 回
+            if Int((dt - Self.scrambleTime) / 0.08) % 2 == 1 {
+                tens = SegmentAlpha.off
+                ones = SegmentAlpha.off
+            }
+        }
+        let size = SevenSegmentNumber.digitSize
+        return HStack(spacing: space.length(SevenSegmentNumber.digitSpacing)) {
+            FadingSegmentDigit(alphas: tens, color: .white, ghost: .white.opacity(0.14), glow: .white.opacity(0.6), space: space)
+            FadingSegmentDigit(alphas: ones, color: .white, ghost: .white.opacity(0.14), glow: .white.opacity(0.6), space: space)
+        }
+        .frame(width: space.length(size.width * 2 + SevenSegmentNumber.digitSpacing), height: space.length(size.height))
+        .rotationEffect(.degrees(-90))
+    }
+}
+
+// MARK: - 残り時間の 4 桁
+
+private struct ClockDigits: View {
+    let seconds: Int
+    let previous: Int?
+    let overtime: Bool
+    /// 秒が変わってからの時間
+    let elapsed: Double
+    let color: Color
+    let colonOn: Bool
+    let visibility: Double
     let space: BoardSpace
 
     /// 寝かせる前の 1 桁の大きさ（盤面座標）
-    static let size = CGSize(width: 22.5, height: 41)
+    static let digitSize = CGSize(width: 22.5, height: 41)
+    private static let gap: CGFloat = 2.5
+    private static let colonWidth: CGFloat = 10
+
+    private static func digits(_ value: Int) -> [Int] {
+        let v = max(0, min(value, 99 * 60 + 59))
+        let minutes = v / 60, rest = v % 60
+        return [minutes / 10, minutes % 10, rest / 10, rest % 10]
+    }
+
+    var body: some View {
+        let shown = overtime ? 0 : seconds
+        let now = Self.digits(shown)
+        let before = Self.digits(overtime ? 0 : (previous ?? shown))
+        // 液晶らしく、新しい数字は 0.09 秒で濃くなり、古い数字は 0.16 秒かけて消える
+        let fadeIn = Ease.clamp(elapsed / 0.09)
+        let fadeOut = Ease.clamp(1 - elapsed / 0.16)
+        let alphas: [[Double]] = (0..<4).map { i in
+            let new = SegmentAlpha.of(now[i])
+            guard now[i] != before[i] else { return new }
+            let old = SegmentAlpha.of(before[i])
+            return (0..<7).map { max(new[$0] * fadeIn, old[$0] * fadeOut) }
+        }
+        let size = Self.digitSize
+        HStack(spacing: space.length(Self.gap)) {
+            digit(alphas[0])
+            digit(alphas[1])
+            VStack(spacing: space.length(12)) {
+                Circle()
+                Circle()
+            }
+            .foregroundStyle(colonOn ? color : .black.opacity(0.08))
+            .frame(width: space.length(4.5), height: space.length(21))
+            .frame(width: space.length(Self.colonWidth))
+            digit(alphas[2])
+            digit(alphas[3])
+        }
+        .opacity(visibility)
+        .frame(width: space.length(size.width * 4 + Self.colonWidth + Self.gap * 4), height: space.length(size.height))
+        .rotationEffect(.degrees(-90))
+    }
+
+    private func digit(_ alphas: [Double]) -> some View {
+        FadingSegmentDigit(alphas: alphas, color: color, ghost: .black.opacity(0.08), glow: nil, space: space,
+                           aspect: Self.digitSize.width / Self.digitSize.height)
+            .frame(width: space.length(Self.digitSize.width), height: space.length(Self.digitSize.height))
+    }
+}
+
+// MARK: - セグメントごとに明るさを変えられる 7 セグ
+
+private enum SegmentAlpha {
+    static let off = [Double](repeating: 0, count: 7)
+
+    static func of(_ digit: Int?) -> [Double] {
+        let lit = SevenSegmentShape.segments(for: digit)
+        return (0..<7).map { lit.contains($0) ? 1 : 0 }
+    }
+
+    /// 0〜1 の決まった乱数（同じ入力なら同じ値）
+    static func noise(_ n: Int) -> Double {
+        let x = sin(Double(n) * 127.1) * 43758.5453
+        return x - x.rounded(.down)
+    }
+}
+
+private struct FadingSegmentDigit: View {
+    /// セグメント 0〜6 の明るさ（0〜1）
+    let alphas: [Double]
+    let color: Color
+    /// 消灯中のセグメントの色
+    let ghost: Color
+    /// LED のにじみ。nil なら無し（液晶）
+    let glow: Color?
+    let space: BoardSpace
+    /// 幅 / 高さ（得点の数字と残り時間の数字で違う）
+    var aspect: CGFloat = SevenSegmentNumber.digitSize.width / SevenSegmentNumber.digitSize.height
 
     var body: some View {
         ZStack {
-            SevenSegmentShape(lit: Set(0..<7)).fill(.black.opacity(0.1))
-            SevenSegmentShape(lit: SevenSegmentShape.segments(for: digit)).fill(color)
+            SevenSegmentShape(lit: Set(0..<7)).fill(ghost)
+            ZStack {
+                ForEach(0..<7, id: \.self) { k in
+                    SevenSegmentShape(lit: [k]).fill(color).opacity(alphas[k])
+                }
+            }
+            .shadow(color: glow ?? .clear, radius: glow == nil ? 0 : space.length(5))
         }
-        .frame(width: space.length(Self.size.width), height: space.length(Self.size.height))
+        .aspectRatio(aspect, contentMode: .fit)
     }
 }
 

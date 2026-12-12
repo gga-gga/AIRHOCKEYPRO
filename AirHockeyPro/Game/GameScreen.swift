@@ -47,6 +47,15 @@ struct GameScreen: View {
         return .points(rules.targetScore ?? 10)
     }
 
+    /// 先取点の試合で、次の 1 点で勝ちが決まる側（得点板の枠をその色で脈打たせる）
+    private var matchPoint: ScoreBoard.MatchPoint {
+        guard rules.targetScore != nil else { return .none }
+        let s1 = controller.score1, s2 = controller.score2
+        return ScoreBoard.MatchPoint(
+            red: rules.isDecided(score1: s1 + 1, score2: s2, inSuddenDeath: false),
+            blue: rules.isDecided(score1: s1, score2: s2 + 1, inSuddenDeath: false))
+    }
+
     var body: some View {
         GeometryReader { geo in
             let space = BoardSpace(container: geo.size, design: Board.size)
@@ -78,7 +87,7 @@ struct GameScreen: View {
 
                 // 得点（間に残り時間か先取点）
                 ScoreBoard(score1: controller.score1, score2: controller.score2,
-                           info: scoreInfo, space: space)
+                           info: scoreInfo, matchPoint: matchPoint, space: space)
                     .position(space.point(sideColumnX, midY))
 
                 // GOAL!・延長戦・TIME UP の知らせと、ゴール後のスロー再生

@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// START と対戦画面の間に 2 秒だけ出す「対戦カード」。
+/// START と対戦画面の間に 2.5 秒だけ出す「対戦カード」。
 /// 誰と誰が、どのルールで戦うかを見せて、心の準備をする間をつくる。
 ///
 /// - 0.0 秒：MATCH UP。赤（プレイヤー1・CPU）の帯が名前を乗せて左から差し込む（青は 0.1 秒遅れて右から）
 /// - 0.45 秒：中央に VS が叩きつけられる（白い光・輪・画面の揺れ）
 /// - 0.7 秒：下からルールがせり上がる
-/// - 1.6 秒：帯が左右へ飛び去り、VS がふくらんで消える。1.8 秒から暗くして、2 秒で対戦画面へ
+/// - 2.1 秒：帯が左右へ飛び去り、VS がふくらんで消える。2.3 秒から暗くして、2.5 秒で対戦画面へ
 ///
 /// 音（intro_sound）は 1 つのファイルに、帯の「シュッ」、VS の重低音、対戦画面までの駆け上がりをまとめてある
 struct MatchIntroView: View {
@@ -20,11 +20,11 @@ struct MatchIntroView: View {
     @State private var startDate = Date()
 
     /// この画面を出しておく時間
-    static let length = 2.0
+    static let length = 2.5
     private static let vsTime = 0.45
     private static let ruleTime = 0.7
-    private static let exitTime = 1.6
-    private static let darkenTime = 1.8
+    private static let exitTime = 2.1
+    private static let darkenTime = 2.3
 
     // 配置（900 x 1300 の座標）
     private static let redBand: ClosedRange<CGFloat> = 300...560

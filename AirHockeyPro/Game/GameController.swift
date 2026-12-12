@@ -85,6 +85,9 @@ final class GameController: ObservableObject {
     /// GO! からパックを送り出すまでの間（GO! の文字が消えきってから動かす）
     static let launchDelay: Double = 0.8
 
+    /// 時間制で「ピッ」と鳴らし始める残り秒数
+    static let tickFrom = 5
+
     let countdown = CountdownClock()
     let callout = CalloutClock()
     /// 最初にパックを送り出す向き。カウントダウン中に矢印で知らせる
@@ -122,6 +125,10 @@ final class GameController: ObservableObject {
         }
         engine.onClockTick = { [weak self] seconds in
             self?.remainingSeconds = seconds
+            // 残り 5 秒から 1 秒ごとに「ピッ」（0 は時間切れの音）
+            if (1...Self.tickFrom).contains(seconds) {
+                SoundPlayer.shared.play(.tick)
+            }
         }
         engine.onTimeUp = { [weak self] in
             self?.handleTimeUp()

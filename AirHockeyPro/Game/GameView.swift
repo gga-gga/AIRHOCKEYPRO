@@ -21,6 +21,8 @@ final class GameView: UIView {
     private var lastTimestamp: CFTimeInterval?
     private var accumulator: CFTimeInterval = 0
     private var space = BoardSpace(container: .zero, design: Board.size)
+    /// いま貼ってあるマレットの絵の半径（ピクセル）。画面の大きさが変わったら描き直す
+    private var artPixelRadius: CGFloat = 0
 
     init(controller: GameController) {
         self.controller = controller
@@ -28,17 +30,15 @@ final class GameView: UIView {
         isMultipleTouchEnabled = true
         backgroundColor = .clear
 
-        // 配色はデザインに合わせる（赤 #C00000 / 青 #156082 / パックは枠と同じ濃い灰色）
-        let red = UIColor(red: 0xC0 / 255, green: 0, blue: 0, alpha: 1)
-        let blue = UIColor(red: 0x15 / 255, green: 0x60 / 255, blue: 0x82 / 255, alpha: 1)
-        let puck = UIColor(white: 0x59 / 255, alpha: 1)
         for trail in trailLayers {
             trail.opacity = 0
             layer.addSublayer(trail)
         }
-        for (piece, color) in [(redLayer, red), (blueLayer, blue), (puckLayer, puck)] {
-            piece.backgroundColor = color.cgColor
-            piece.borderColor = UIColor.black.cgColor
+        // マレットとパックは PieceArt で描いた画像を貼り、大きさに合わせて伸縮する
+        for piece in [redLayer, blueLayer, puckLayer] {
+            piece.contentsGravity = .resize
+            piece.minificationFilter = .trilinear
+            piece.magnificationFilter = .linear
             layer.addSublayer(piece)
         }
     }
@@ -51,6 +51,7 @@ final class GameView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         space = BoardSpace(container: bounds.size, design: Board.size)
+        updateArt()
         render()
     }
 
@@ -181,12 +182,25 @@ final class GameView: UIView {
         }
     }
 
+    /// 駒を置く。画像には影のぶんの余白があるので、直径の canvasScale 倍の大きさで貼る
     private func place(_ piece: CALayer, at center: CGPoint, radius: CGFloat) {
-        let r = space.length(radius)
-        piece.bounds = CGRect(x: 0, y: 0, width: r * 2, height: r * 2)
+        let side = space.length(radius) * 2 * PieceArt.canvasScale
+        piece.bounds = CGRect(x: 0, y: 0, width: side, height: side)
         piece.position = space.point(center)
-        piece.cornerRadius = r
-        piece.borderWidth = space.length(2.5 * Board.unit) // Android: 5px
+    }
+
+    /// マレットは最大の大きさ、パックは GO! で大きめに出るぶん 2 倍で描いておき、縮めて使う
+    private func updateArt() {
+        let scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : 2
+        let malletRadius = (space.length(GameEngine.maxMalletRadius) * scale).rounded(.up)
+        guard malletRadius >= 1, abs(malletRadius - artPixelRadius) >= 1 else { return }
+        artPixelRadius = malletRadius
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        redLayer.contents = PieceArt.mallet(.red, pixelRadius: malletRadius)
+        blueLayer.contents = PieceArt.mallet(.blue, pixelRadius: malletRadius)
+        puckLayer.contents = PieceArt.puck(pixelRadius: (space.length(GameEngine.puckRadius) * scale * 2).rounded(.up))
+        CATransaction.commit()
     }
 
     // MARK: - タッチ
