@@ -367,8 +367,8 @@ struct BigCapsuleButton: View {
     }
 }
 
-/// 右半分（境目は上がやや右に寄った斜め）
-private struct SlantedHalf: Shape {
+/// 右半分（境目は上がやや右に寄った斜め）。START ボタンとタイトルの PRO の札で使う
+struct SlantedHalf: Shape {
     func path(in rect: CGRect) -> Path {
         let slant = rect.height * 0.2
         var p = Path()

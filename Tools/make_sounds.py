@@ -211,6 +211,22 @@ def intro():
     r = start(stab=False); put(1.05, r / np.max(np.abs(r)), 0.7)
     return x
 
+# ---- タイトル画面：ロゴが叩きつけられる音。VS と同じ重低音に、明るい和音の「ジャーン」とシンバルを重ねる
+#      （対戦カードの VS より晴れやかに。これから始まるワクワク感）
+def title_hit():
+    dur = 1.6; n = int(SR * dur); t = np.arange(n) / SR
+    x = np.zeros(n)
+    v = vs_hit(); v = v / np.max(np.abs(v)); x[:len(v)] += 0.9 * v[:n]
+    chord = np.zeros(n)
+    for f, a in [(220.0, .5), (329.63, .45), (440.0, .45), (554.37, .4), (659.25, .3)]:   # A3 E4 A4 C#5 E5（長三和音）
+        for d in (-0.005, 0.0, 0.006):
+            chord += a * saw(t, np.full(n, f * (1 + d)))
+    chord = lowpass(chord, 900 + 3600 * np.exp(-t / 0.25))
+    x += 0.22 * chord * env(t, 0.004, 0.55)
+    noise = rng.standard_normal(n)
+    x += 0.25 * (noise - lowpass(noise, 4000)) * env(t, 0.002, 0.35)
+    return x
+
 def fresh(fn):
     """音ごとに乱数を同じ種から始める（書き出す順番で音が変わらないように）"""
     global rng
@@ -224,4 +240,5 @@ for out in sys.argv[1:]:
     write(out + '/whoosh_sound.wav', fresh(whoosh), peak=0.5)
     write(out + '/score_pop_sound.wav', fresh(score_pop), peak=0.25)
     write(out + '/win_sound.wav', fresh(win), peak=0.85)
+    write(out + '/title_hit_sound.wav', fresh(title_hit), peak=0.8)
     print('wrote', out)

@@ -15,6 +15,7 @@ Android 版（`app/src/main`）を SwiftUI + UIKit で iPad 向けに作り直�
 | ファイル | Android 版での対応 |
 | --- | --- |
 | `App/ContentView.swift` | 画面遷移（Intent） |
+| `Screens/TitleView.swift` | タイトル画面（起動したときだけ。iOS 版で追加） |
 | `Screens/MenuView.swift` | MainActivity |
 | `Game/GameScreen.swift` | GameActivity・ポーズダイアログ |
 | `Game/GameTableView.swift` | 対戦画面の背景・台・ゴール（コードで描画） |
@@ -47,11 +48,12 @@ Teko の 0.83 倍にし（`AppFont.japaneseScale`）、名前の文字そのも�
 | `intro_sound.wav` | 対戦カード（2 秒）。帯の「シュッ」→ VS の重低音 → 駆け上がって、対戦画面に切り替わる瞬間に切れる |
 | `overtime_sound.wav` | 時間切れで同点 → OVERTIME。不安な和音と心臓の音で「次の 1 点」の緊迫感 |
 | `timeup_sound.wav` | 時間切れで決着 → TIME UP（やや高めのブザーで「ぷっ・ぷー」） |
-| `whoosh_sound.wav` | 結果画面で勝った側の帯が差し込む |
+| `title_hit_sound.wav` | タイトル画面でロゴが叩きつけられる（重低音と明るい和音） |
+| `whoosh_sound.wav` | 帯が差し込む・飛び去る（タイトル画面、結果画面で勝った側の帯） |
 | `win_sound.wav` | 結果画面で WIN が飛び出す |
 | `score_pop_sound.wav` | 結果画面で得点が出る |
 
-wav の 6 つはプログラムで合成した音です（`Tools/make_sounds.py`。Python と numpy で `python Tools/make_sounds.py AirHockeyPro/Resources/Sounds` を実行すると作り直せます）。ボタンの音は OtoLogic（https://otologic.jp）の素材で、クリエイティブ・コモンズ 表示 4.0 のため、アプリのどこか（設定や説明の画面、App Store の説明など）に「効果音：OtoLogic」のようなクレジットを表示してください。
+wav の 7 つはプログラムで合成した音です（`Tools/make_sounds.py`。Python と numpy で `python Tools/make_sounds.py AirHockeyPro/Resources/Sounds` を実行すると作り直せます）。ボタンの音は OtoLogic（https://otologic.jp）の素材で、クリエイティブ・コモンズ 表示 4.0 のため、アプリのどこか（設定や説明の画面、App Store の説明など）に「効果音：OtoLogic」のようなクレジットを表示してください。
 日本語は同じベースラインだと下がって見えるので、文字の大きさの 0.07 倍だけ持ち上げ（`AppFont.japaneseRise`）、
 持ち上げた日本語も含めた文字全体が欄の上下中央に来るように置いています。
 
@@ -78,6 +80,9 @@ CPU は守るときはマレットを大きく、打ちにいくときは小さ�
 先取点の試合では「DEUCE」を ON にすると、あと 1 点同士（10 点先取なら 9 対 9）から 2 点差がつくまで続きます。
 得点の赤と青の間に、先取点の試合なら何点先取か（POINT）、時間制なら残り時間（COUNTDOWN）が出ます。
 時間制で時間切れのとき同点なら延長戦（OVERTIME・次の 1 点で勝ち）になります。
+
+アプリを起動すると、まずタイトル画面が出ます（赤と青の帯に AIR HOCKEY のロゴと PRO の札、後ろを光るパックが飛び交い、
+TAP TO START が点滅）。どこを押しても初期画面に進みます。結果画面の MENU からは初期画面に戻ります。
 
 START を押すと、まず 2 秒の対戦カードが出ます（赤と青の帯が名前を乗せて差し込み、VS が叩きつけられ、下にルール。
 最後に暗くなって対戦画面へ）。試合は「3・2・1 → GO!」のカウントダウン（数字 1 つに 1 秒。対戦画面が暗いところから出て 0.4 秒後に「3」）のあとに始まります。数字の間はマレットだけ動かせて、

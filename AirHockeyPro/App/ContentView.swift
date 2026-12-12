@@ -10,6 +10,7 @@ struct MatchResult: Equatable {
 
 /// 画面遷移（Android 版の各 Activity に相当）
 enum Screen: Equatable {
+    case title                                  // タイトル（起動したときだけ。iOS 版で追加）
     case menu                                   // MainActivity
     case intro(player1: String, player2: String, cpu: CPUDifficulty?, rules: MatchRules) // 対戦カード（iOS 版で追加）
     case game(player1: String, player2: String, cpu: CPUDifficulty?, rules: MatchRules) // GameActivity
@@ -18,11 +19,14 @@ enum Screen: Equatable {
 }
 
 struct ContentView: View {
-    @State private var screen: Screen = .menu
+    @State private var screen: Screen = .title
 
     var body: some View {
         Group {
             switch screen {
+            case .title:
+                TitleView(onStart: { screen = .menu })
+
             case .menu:
                 MenuView(
                     onStart: { p1, p2, cpu, rules in

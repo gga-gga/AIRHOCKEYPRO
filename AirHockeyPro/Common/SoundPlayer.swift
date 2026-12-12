@@ -19,7 +19,8 @@ final class SoundPlayer {
         case intro = "intro_sound"                  // 対戦カード（START と対戦画面の間の 2 秒）
         case overtime = "overtime_sound"            // 時間切れで同点 → OVERTIME
         case timeUp = "timeup_sound"                // 時間切れで決着 → TIME UP
-        case resultBand = "whoosh_sound"            // 結果画面：勝った側の帯が差し込む
+        case titleHit = "title_hit_sound"           // タイトル画面：ロゴが叩きつけられる
+        case whoosh = "whoosh_sound"                // 帯が差し込む・飛び去る（タイトル・結果画面）
         case win = "win_sound"                      // 結果画面：WIN が飛び出す
         case resultScore = "score_pop_sound"        // 結果画面：得点が出る
     }

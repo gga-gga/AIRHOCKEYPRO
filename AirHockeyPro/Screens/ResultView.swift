@@ -36,7 +36,7 @@ struct ResultView: View {
         .onAppear {
             startDate = Date()
             // 帯が差し込む → WIN → 得点、の動きに合わせて鳴らす
-            SoundPlayer.shared.play(.resultBand)
+            SoundPlayer.shared.play(.whoosh)
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.winPopTime) { SoundPlayer.shared.play(.win) }
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.scorePopTime) { SoundPlayer.shared.play(.resultScore) }
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.introLength) { isSettled = true }
