@@ -198,5 +198,15 @@ struct BlackButtonStyle: ButtonStyle {
             .shadow(color: .black.opacity(0.35), radius: 3, x: 2, y: 2)
             .opacity(configuration.isPressed ? 0.7 : 1)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .pressSound(configuration.isPressed)
+    }
+}
+
+extension View {
+    /// ボタンが押し込まれた瞬間にボタン音を鳴らす。ButtonStyle の中で isPressed を渡して使う
+    func pressSound(_ isPressed: Bool) -> some View {
+        onChange(of: isPressed) { _, pressed in
+            if pressed { SoundPlayer.shared.play(.button) }
+        }
     }
 }

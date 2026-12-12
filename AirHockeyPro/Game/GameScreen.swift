@@ -14,6 +14,8 @@ struct GameScreen: View {
     let onExit: () -> Void
 
     @StateObject private var controller: GameController
+    /// 対戦カードの暗転から、暗いところを抜けて盤面を出す（1 → 0）
+    @State private var cover: Double = 1
 
     init(player1: String, player2: String, cpu: CPUDifficulty?, rules: MatchRules,
          onFinish: @escaping (MatchResult) -> Void, onExit: @escaping () -> Void) {
@@ -105,6 +107,7 @@ struct GameScreen: View {
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
+        .overlay(Color.black.opacity(cover).allowsHitTesting(false))
         .ignoresSafeArea()
         .defersSystemGestures(on: .all)
         .persistentSystemOverlays(.hidden)
@@ -113,6 +116,7 @@ struct GameScreen: View {
                 onFinish(MatchResult(player1: player1, player2: player2, score1: s1, score2: s2))
             }
             controller.start()
+            withAnimation(.easeOut(duration: 0.25)) { cover = 0 }
         }
         .onChange(of: scenePhase) { _, phase in
             // ホームに戻ったり通知センターを開いたりしたら一時停止

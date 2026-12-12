@@ -17,6 +17,10 @@ struct ResultView: View {
 
     /// 出てくるアニメーションが終わる時刻
     private static let introLength = 1.6
+    /// WIN が飛び出す時刻
+    private static let winPopTime = 0.25
+    /// 得点が出る時刻
+    private static let scorePopTime = 0.45
 
     // 帯の位置（900 x 1300 の座標）
     private static let winnerBand: ClosedRange<CGFloat> = 280...680
@@ -31,6 +35,10 @@ struct ResultView: View {
         }
         .onAppear {
             startDate = Date()
+            // 帯が差し込む → WIN → 得点、の動きに合わせて鳴らす
+            SoundPlayer.shared.play(.resultBand)
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.winPopTime) { SoundPlayer.shared.play(.win) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.scorePopTime) { SoundPlayer.shared.play(.resultScore) }
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.introLength) { isSettled = true }
         }
     }
@@ -45,8 +53,8 @@ struct ResultView: View {
             loserSide(space, t: t)
 
             ScorePair(score1: result.score1, score2: result.score2, space: space)
-                .scaleEffect(1.15 * (0.6 + 0.4 * Ease.outBack(Ease.clamp((t - 0.45) / 0.3))))
-                .opacity(Ease.clamp((t - 0.45) / 0.12))
+                .scaleEffect(1.15 * (0.6 + 0.4 * Ease.outBack(Ease.clamp((t - Self.scorePopTime) / 0.3))))
+                .opacity(Ease.clamp((t - Self.scorePopTime) / 0.12))
                 .position(space.point(450, 752))
 
             let buttonT = Ease.clamp((t - 0.9) / 0.3)
@@ -71,7 +79,7 @@ struct ResultView: View {
         let fromLeft = player1Won
         let band = Self.winnerBand
         let slideT = Ease.clamp(t / 0.3)
-        let winT = Ease.clamp((t - 0.25) / 0.26)
+        let winT = Ease.clamp((t - Self.winPopTime) / 0.26)
         let nameT = Ease.clamp((t - 0.4) / 0.3)
         let name = player1Won ? result.player1 : result.player2
         let winCenter = CGPoint(x: 450, y: 420)

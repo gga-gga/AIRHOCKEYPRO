@@ -176,14 +176,17 @@ struct PolygonShape: Shape {
 /// 帯の間の「VS」
 struct VersusBadge: View {
     let space: BoardSpace
+    /// 直径（盤面座標）。縁や文字もこれに合わせて大きくする
+    var diameter: CGFloat = 96
 
     var body: some View {
+        let k = diameter / 96
         ZStack {
             Circle().fill(.black)
-            Circle().fill(.white).padding(space.length(8))
-            CenteredText(text: "VS", font: AppFont.teko(size: space.length(50), weight: 700), color: .black)
+            Circle().fill(.white).padding(space.length(8 * k))
+            CenteredText(text: "VS", font: AppFont.teko(size: space.length(50 * k), weight: 700), color: .black)
         }
-        .frame(width: space.length(96), height: space.length(96))
+        .frame(width: space.length(diameter), height: space.length(diameter))
         .shadow(color: .black.opacity(0.5), radius: space.length(6))
         .accessibilityHidden(true)
     }
@@ -409,6 +412,7 @@ struct PressScaleButtonStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .pressSound(configuration.isPressed)
     }
 }
 

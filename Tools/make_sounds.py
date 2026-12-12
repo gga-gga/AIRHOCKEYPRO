@@ -1,0 +1,227 @@
+"""ボタン音と WIN の音を合成して wav に書き出す（44.1 kHz / 16 bit / モノラル）。"""
+import sys, wave
+import numpy as np
+
+SR = 44100
+rng = np.random.default_rng(7)
+
+def env(t, attack, tau):
+    a = np.clip(t / attack, 0, 1)
+    return a * np.exp(-np.maximum(t - attack, 0) / tau)
+
+def write(path, x, peak=0.8):
+    x = x / np.max(np.abs(x)) * peak
+    fade = int(SR * 0.004)
+    x[-fade:] *= np.linspace(1, 0, fade)
+    data = (x * 32767).astype('<i2').tobytes()
+    with wave.open(path, 'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes(data)
+
+def tone(t, f, harmonics=(1, .45, .25, .12), detune=0.0):
+    out = np.zeros_like(t)
+    for k, a in enumerate(harmonics, start=1):
+        out += a * np.sin(2 * np.pi * f * k * t)
+        if detune:
+            out += a * 0.6 * np.sin(2 * np.pi * f * k * (1 + detune) * t + 1.3)
+    return out
+
+# ---- ボタン：短く軽い「ポン」（高い音から少し下がる）+ ごく短い打撃音
+def button():
+    n = int(SR * 0.09); t = np.arange(n) / SR
+    f = 700 + 700 * np.exp(-t / 0.012)                 # 1400 Hz → 700 Hz
+    phase = 2 * np.pi * np.cumsum(f) / SR
+    body = (np.sin(phase) + 0.25 * np.sin(2 * phase)) * env(t, 0.0015, 0.022)
+    noise = rng.standard_normal(n)
+    noise = np.convolve(noise, np.ones(4) / 4, 'same') * env(t, 0.0005, 0.003)
+    return body + 0.35 * noise
+
+# ---- WIN：下から駆け上がる 3 音 → 和音で伸ばす + きらきら + 低い「ドン」
+def win():
+    dur = 1.5; n = int(SR * dur); t = np.arange(n) / SR
+    x = np.zeros(n)
+    def put(start, sig):
+        i = int(start * SR); x[i:i + len(sig)] += sig[:n - i]
+    notes = [(0.00, 392.0), (0.08, 523.25), (0.16, 659.25)]      # G4 C5 E5
+    for s, f in notes:
+        m = int(SR * 0.35); tt = np.arange(m) / SR
+        put(s, 0.55 * tone(tt, f, detune=0.004) * env(tt, 0.004, 0.09))
+    m = int(SR * (dur - 0.26)); tt = np.arange(m) / SR
+    vib = 1 + 0.004 * np.sin(2 * np.pi * 5.5 * tt) * np.clip((tt - 0.15) / 0.3, 0, 1)
+    chord = sum(a * tone(tt, f * vib, detune=0.003) for f, a in
+                [(523.25, .5), (659.25, .45), (783.99, .55), (1046.5, .4)])
+    put(0.26, chord * env(tt, 0.006, 0.45))
+    kick_n = int(SR * 0.16); kt = np.arange(kick_n) / SR
+    kf = 50 + 90 * np.exp(-kt / 0.03)
+    put(0.26, 0.9 * np.sin(2 * np.pi * np.cumsum(kf) / SR) * env(kt, 0.002, 0.05))
+    for i in range(14):                                          # きらきら
+        s = 0.28 + i * 0.055 + rng.uniform(0, 0.02)
+        f = rng.choice([2093, 2349.3, 2637, 3136, 3520])
+        m = int(SR * 0.18); tt = np.arange(m) / SR
+        put(s, 0.12 * (1 - i / 16) * np.sin(2 * np.pi * f * tt) * env(tt, 0.002, 0.04))
+    return x
+
+def lowpass(x, cutoff):
+    """1 次のローパス。cutoff は Hz（配列なら時間とともに変わる）"""
+    c = np.broadcast_to(np.asarray(cutoff, float), x.shape)
+    a = 1 - np.exp(-2 * np.pi * c / SR)
+    y = np.empty_like(x); acc = 0.0
+    for i in range(len(x)):
+        acc += a[i] * (x[i] - acc); y[i] = acc
+    return y
+
+def saw(t, f):
+    ph = np.cumsum(np.broadcast_to(f, t.shape)) / SR
+    return 2 * (ph % 1) - 1
+
+def kick(dur=0.22, f0=150, f1=45, tau=0.07):
+    n = int(SR * dur); t = np.arange(n) / SR
+    f = f1 + (f0 - f1) * np.exp(-t / 0.035)
+    return np.sin(2 * np.pi * np.cumsum(f) / SR) * env(t, 0.002, tau)
+
+# ---- 延長戦：「ジャン！」（不安な和音が震える）→ 心臓の音「ドクン、ドクン」が速まる
+#      → 細く高い音がじわじわ上がって、解決しないまま切れる（＝次の 1 点で決まる）
+def overtime():
+    dur = 2.1; n = int(SR * dur); t = np.arange(n) / SR
+    x = np.zeros(n)
+    def put(start, sig, gain=1.0):
+        i = int(start * SR); x[i:i + len(sig)] += gain * sig[:n - i]
+    # 衝撃：低いドン + シンバル + 減三和音（A C E♭ A）を細かく震わせる
+    put(0.0, kick(0.35, 130, 38, 0.14), 1.0)
+    noise = rng.standard_normal(int(SR * 0.9)); nt = np.arange(len(noise)) / SR
+    put(0.0, (noise - lowpass(noise, 3000)) * env(nt, 0.002, 0.25), 0.22)
+    m = int(SR * 1.6); tt = np.arange(m) / SR
+    chord = np.zeros(m)
+    for f, a in [(110.0, .6), (130.81, .5), (155.56, .5), (220.0, .45), (311.13, .25)]:
+        for d in (-0.005, 0.0, 0.006):
+            chord += a * saw(tt, np.full(m, f * (1 + d)))
+    chord = lowpass(chord, 2600 * np.exp(-tt / 0.5) + 500)
+    trem = 0.65 + 0.35 * np.sin(2 * np.pi * 13 * tt)
+    put(0.0, chord * trem * env(tt, 0.004, 0.45), 0.30)
+    # 心臓の音：ドクン（2 打）を 2 回、2 回目は間が詰まる
+    def beat(gain):
+        return kick(0.2, 75, 42, 0.06) * gain
+    for s, g in [(0.62, 0.75), (0.80, 0.55), (1.18, 0.85), (1.33, 0.65)]:
+        put(s, beat(g))
+    # 高くて細い音：じわじわ上がり、大きくなって、解決しないまま切れる
+    m = int(SR * 1.6); tt = np.arange(m) / SR
+    f = 880 * 2 ** ((3 / 12) * (tt / 1.6))                        # A5 から短 3 度ぶん上がる
+    shine = np.sin(2 * np.pi * np.cumsum(f) / SR) + 0.4 * np.sin(2 * np.pi * np.cumsum(f * 1.5) / SR)
+    shine *= (0.5 + 0.5 * np.sin(2 * np.pi * 7 * tt)) * np.clip(tt / 1.3, 0, 1) ** 2
+    shine *= np.clip((1.6 - tt) / 0.06, 0, 1)
+    put(0.45, shine, 0.10)
+    return x
+
+# ---- スタート：押した瞬間の「ダン！」→ 0.8 秒かけて駆け上がるうねり（スネアの連打が速まる）
+#      → いちばん高まったところで切れて、すぐ「3」が鳴る
+def start(stab=True):
+    dur = 0.95; n = int(SR * dur); t = np.arange(n) / SR
+    x = np.zeros(n)
+    def put(start, sig, gain=1.0):
+        i = int(start * SR); x[i:i + len(sig)] += gain * sig[:n - i]
+    # 押した瞬間：低いドン + 明るい sus4 の和音（まだ解決しない響き）
+    if stab:
+        put(0.0, kick(0.25, 160, 45, 0.08), 1.0)
+    m = int(SR * 0.3); tt = np.arange(m) / SR
+    chord = sum(a * tone(tt, f, detune=0.004) for f, a in [(293.66, .5), (392.0, .45), (440.0, .45), (587.33, .35)])
+    if stab:
+        put(0.0, chord * env(tt, 0.003, 0.07), 0.45)
+    # うねり：のこぎり波が 1 オクターブ上がり、こもった音から明るい音に
+    rise_start, rise_len = 0.08, 0.80
+    m = int(SR * rise_len); tt = np.arange(m) / SR; k = tt / rise_len
+    f = 146.83 * 2 ** (k ** 1.6)                                  # D3 → D4
+    riser = sum(saw(tt, f * r) for r in (1, 1.005, 1.5, 2.0))
+    riser = lowpass(riser, 300 + 5000 * k ** 2)
+    noise = rng.standard_normal(m)
+    riser += 0.6 * (noise - lowpass(noise, 1500 + 6000 * k))
+    riser *= k ** 2.2 * np.clip((rise_len - tt) / 0.012, 0, 1)
+    put(rise_start, riser, 0.22)
+    # スネアの連打：間が 0.14 秒から 0.035 秒へ詰まり、だんだん強く
+    s = 0.12
+    while s < 0.86:
+        k = (s - 0.12) / 0.74
+        hit_n = int(SR * 0.06); ht = np.arange(hit_n) / SR
+        hn = rng.standard_normal(hit_n)
+        hit = (hn - lowpass(hn, 1800)) * env(ht, 0.001, 0.018) + 0.5 * np.sin(2 * np.pi * 190 * ht) * env(ht, 0.001, 0.02)
+        put(s, hit, 0.12 + 0.35 * k)
+        s += 0.14 - 0.105 * k
+    return x
+
+# ---- 時間切れ：やや高めのブザーで「ぷっ・ぷー」（短く 1 回、間をあけて長く 1 回）
+def timeup():
+    dur = 1.0; n = int(SR * dur); t = np.arange(n) / SR
+    body = sum(a * saw(t, np.full(n, f)) for f, a in [(392.0, 1.0), (392.0 * 1.006, .7), (466.16, .6), (196.0, .4)])
+    body = lowpass(body, 3200)
+    am = 1 + 0.15 * np.sin(2 * np.pi * 31 * t)                    # ブザーらしいうなり
+    def gate(a, b):
+        return np.clip((t - a) / 0.006, 0, 1) * np.clip((b - t) / 0.02, 0, 1)
+    shape = gate(0.0, 0.15) + gate(0.25, 0.95)                    # ぷっ（0.15 秒）→ 間 → ぷー（0.7 秒）
+    return body * am * shape
+
+# ---- 結果画面：勝った側の帯が差し込む「シュッ」
+def whoosh():
+    dur = 0.42; n = int(SR * dur); t = np.arange(n) / SR
+    noise = rng.standard_normal(n)
+    sweep = 300 + 5000 * np.sin(np.pi * np.clip(t / 0.36, 0, 1)) ** 2
+    hi = lowpass(noise, sweep) - lowpass(noise, sweep * 0.25)       # 帯域を絞った風の音
+    shape = np.sin(np.pi * np.clip(t / 0.38, 0, 1)) ** 1.5
+    return hi * shape
+
+# ---- 結果画面：得点が出る「ピコン」
+def score_pop():
+    dur = 0.32; n = int(SR * dur); t = np.arange(n) / SR
+    x = np.zeros(n)
+    for s, f in [(0.0, 1318.5), (0.07, 1975.5)]:                 # E6 → B6
+        i = int(s * SR); tt = t[:n - i]
+        x[i:] += tone(tt, f, harmonics=(1, .3, .1)) * env(tt, 0.002, 0.06)
+    return x
+
+# ---- 対戦カード画面の VS：お腹に響く重低音の「ドゥーン」
+#      iPad のスピーカーは 100 Hz より下がほとんど出ないので、低音を歪ませて倍音を足し、
+#      小さなスピーカーでも「低くて重い」と感じるようにしている
+def vs_hit():
+    dur = 1.3; n = int(SR * dur); t = np.arange(n) / SR
+    x = np.zeros(n)
+    # 本体：90 Hz から 34 Hz へ沈んでいく長いサブベース
+    f = 34 + 56 * np.exp(-t / 0.09)
+    sub = np.sin(2 * np.pi * np.cumsum(f) / SR) * env(t, 0.002, 0.42)
+    x += 1.0 * sub
+    # 歪ませた同じ音（倍音で小さなスピーカーにも低音を感じさせる）
+    x += 0.45 * np.tanh(4.0 * sub) * env(t, 0.002, 0.25)
+    # 1 オクターブ下に沈むうなり（のこぎり波をこもらせて）
+    m = int(SR * 1.0); tt = np.arange(m) / SR
+    growl = sum(saw(tt, np.full(m, 41.2 * r)) for r in (1, 1.01, 0.995))
+    growl = lowpass(lowpass(growl, 220), 220) * env(tt, 0.01, 0.35)
+    x[:m] += 0.55 * growl
+    # 叩いた瞬間の短いアタック（低めのノイズ）
+    noise = rng.standard_normal(int(SR * 0.08)); nt = np.arange(len(noise)) / SR
+    x[:len(noise)] += 0.5 * lowpass(noise, 900) * env(nt, 0.0008, 0.015)
+    return x
+
+# ---- 対戦カード画面（2 秒）：帯が差し込む「シュッ、シュッ」→ VS の「ドン・カーン」
+#      → 1 秒ほどかけて駆け上がり、対戦画面に切り替わる瞬間に切れる
+def intro():
+    dur = 2.0; n = int(SR * dur)
+    x = np.zeros(n)
+    def put(start, sig, gain=1.0):
+        i = int(start * SR); x[i:i + len(sig)] += gain * sig[:n - i]
+    w = whoosh(); w = w / np.max(np.abs(w))
+    put(0.00, w, 0.35)
+    put(0.10, w, 0.30)
+    v = vs_hit(); put(0.45, v / np.max(np.abs(v)), 1.0)
+    r = start(stab=False); put(1.05, r / np.max(np.abs(r)), 0.7)
+    return x
+
+def fresh(fn):
+    """音ごとに乱数を同じ種から始める（書き出す順番で音が変わらないように）"""
+    global rng
+    rng = np.random.default_rng(7)
+    return fn()
+
+for out in sys.argv[1:]:
+    write(out + '/overtime_sound.wav', fresh(overtime), peak=0.8)
+    write(out + '/intro_sound.wav', fresh(intro), peak=0.8)
+    write(out + '/timeup_sound.wav', fresh(timeup), peak=0.35)
+    write(out + '/whoosh_sound.wav', fresh(whoosh), peak=0.5)
+    write(out + '/score_pop_sound.wav', fresh(score_pop), peak=0.25)
+    write(out + '/win_sound.wav', fresh(win), peak=0.85)
+    print('wrote', out)

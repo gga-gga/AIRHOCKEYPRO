@@ -19,7 +19,8 @@ struct CountdownOverlay: View {
     private static let ringRadius: CGFloat = 95
 
     var body: some View {
-        if let t = clock.elapsed {
+        // 経過時間が負の間（「3」の前の間）は何も出さない
+        if let t = clock.elapsed, t >= 0 {
             content(t)
                 .frame(width: space.container.width, height: space.container.height, alignment: .topLeading)
                 .maskedToPlaySurface(space)

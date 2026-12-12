@@ -26,8 +26,9 @@ Android 版（`app/src/main`）を SwiftUI + UIKit で iPad 向けに作り直�
 | `Screens/HistoryView.swift` | HistoryActivity / HistoryAdapter |
 | `Screens/ScreenParts.swift` | 初期・結果・履歴画面で共通の部品（背景・斜めの帯・名前の欄・ボタンなど） |
 | `Screens/RulePicker.swift` | 初期画面のルールのカードと、開いて選ぶパネル |
+| `Screens/MatchIntroView.swift` | START と対戦画面の間の対戦カード（2 秒。iOS 版で追加） |
 | `Common/HistoryStore.swift` | HistoryManager（UserDefaults に直近 5 試合） |
-| `Common/SoundPlayer.swift` | SoundPool |
+| `Common/SoundPlayer.swift` | SoundPool（ボタン・スタート・延長戦・時間切れ・結果画面の音は iOS 版で追加） |
 
 画面はすべて画像を使わずコードで描いています。デザインカンプと同じ 900×1300 の「盤面座標」で
 計算・描画し、縦横比を保ったまま画面に収まるよう拡大縮小します（余白には背景の文字柄が広がる）。
@@ -38,6 +39,19 @@ Teko の文字）を対戦画面にそろえています。
 日本語の文字（名前・選択肢・説明）は Murecho（`Resources/Fonts/Murecho-Variable.ttf`。Google Fonts・SIL Open Font License）で表示します。
 同じ大きさだと Teko の英数字のほうが 3 割ほど小さく見えるので、英数字と混ざる文字（名前など）では日本語を
 Teko の 0.83 倍にし（`AppFont.japaneseScale`）、名前の文字そのものは少し大きくして、英数字と日本語の大きさをそろえています。
+効果音は Android 版の mp3 に加えて、iOS 版で次の音を足しています。
+
+| ファイル | 鳴る場面 |
+|---|---|
+| `button_sound.mp3` | ボタンを押し込んだ瞬間（ButtonStyle の中で鳴らす）。OtoLogic の素材（CC BY 4.0） |
+| `intro_sound.wav` | 対戦カード（2 秒）。帯の「シュッ」→ VS の重低音 → 駆け上がって、対戦画面に切り替わる瞬間に切れる |
+| `overtime_sound.wav` | 時間切れで同点 → OVERTIME。不安な和音と心臓の音で「次の 1 点」の緊迫感 |
+| `timeup_sound.wav` | 時間切れで決着 → TIME UP（やや高めのブザーで「ぷっ・ぷー」） |
+| `whoosh_sound.wav` | 結果画面で勝った側の帯が差し込む |
+| `win_sound.wav` | 結果画面で WIN が飛び出す |
+| `score_pop_sound.wav` | 結果画面で得点が出る |
+
+wav の 6 つはプログラムで合成した音です（`Tools/make_sounds.py`。Python と numpy で `python Tools/make_sounds.py AirHockeyPro/Resources/Sounds` を実行すると作り直せます）。ボタンの音は OtoLogic（https://otologic.jp）の素材で、クリエイティブ・コモンズ 表示 4.0 のため、アプリのどこか（設定や説明の画面、App Store の説明など）に「効果音：OtoLogic」のようなクレジットを表示してください。
 日本語は同じベースラインだと下がって見えるので、文字の大きさの 0.07 倍だけ持ち上げ（`AppFont.japaneseRise`）、
 持ち上げた日本語も含めた文字全体が欄の上下中央に来るように置いています。
 
@@ -65,7 +79,8 @@ CPU は守るときはマレットを大きく、打ちにいくときは小さ�
 得点の赤と青の間に、先取点の試合なら何点先取か（POINT）、時間制なら残り時間（COUNTDOWN）が出ます。
 時間制で時間切れのとき同点なら延長戦（OVERTIME・次の 1 点で勝ち）になります。
 
-試合は「3・2・1 → GO!」のカウントダウンのあとに始まります。数字の間はマレットだけ動かせて、
+START を押すと、まず 2 秒の対戦カードが出ます（赤と青の帯が名前を乗せて差し込み、VS が叩きつけられ、下にルール。
+最後に暗くなって対戦画面へ）。試合は「3・2・1 → GO!」のカウントダウン（数字 1 つに 1 秒。対戦画面が暗いところから出て 0.4 秒後に「3」）のあとに始まります。数字の間はマレットだけ動かせて、
 パックを受ける側に矢印が出ます。パックは GO! で中央に現れ、GO! の文字が消えてから（0.8 秒後）送り出されます。
 
 ゴールが決まると、決めた側の色で盤面が光り、入ったゴールから輪が広がって「GOAL!」の帯が出ます。

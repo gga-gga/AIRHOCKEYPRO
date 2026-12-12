@@ -5,7 +5,7 @@ import AVFoundation
 final class SoundPlayer {
     static let shared = SoundPlayer()
 
-    /// rawValue は Resources/Sounds の mp3 のファイル名
+    /// rawValue は Resources/Sounds の音のファイル名（mp3 か wav）
     enum Effect: String, CaseIterable {
         case wallBounce = "wall_sound"              // パックが壁で跳ね返った
         case smallMalletHit = "small_mallet_sound"  // 最小のマレットで打った
@@ -14,6 +14,14 @@ final class SoundPlayer {
         case point = "score_sound"                  // 得点が入った
         case countdown = "count_sound"              // 試合開始のカウントダウン 3・2・1
         case go = "go_sound"                        // 試合開始の GO!
+        // ここから下は iOS 版で追加した音
+        case button = "button_sound"                // ボタンを押した（OtoLogic の素材）
+        case intro = "intro_sound"                  // 対戦カード（START と対戦画面の間の 2 秒）
+        case overtime = "overtime_sound"            // 時間切れで同点 → OVERTIME
+        case timeUp = "timeup_sound"                // 時間切れで決着 → TIME UP
+        case resultBand = "whoosh_sound"            // 結果画面：勝った側の帯が差し込む
+        case win = "win_sound"                      // 結果画面：WIN が飛び出す
+        case resultScore = "score_pop_sound"        // 結果画面：得点が出る
     }
 
     private let voicesPerEffect = 4
@@ -32,7 +40,9 @@ final class SoundPlayer {
         try? AVAudioSession.sharedInstance().setActive(true)
 
         for effect in Effect.allCases {
-            guard let url = Bundle.main.url(forResource: effect.rawValue, withExtension: "mp3") else {
+            let url = Bundle.main.url(forResource: effect.rawValue, withExtension: "mp3")
+                ?? Bundle.main.url(forResource: effect.rawValue, withExtension: "wav")
+            guard let url else {
                 continue
             }
             pools[effect] = (0..<voicesPerEffect).compactMap { _ in

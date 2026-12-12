@@ -76,7 +76,10 @@ final class GameController: ObservableObject {
 
     /// 順に出す数字と、1 つを出しておく時間
     static let countdownNumbers = [3, 2, 1]
-    static let countdownStep: Double = 0.8
+    static let countdownStep: Double = 1.0
+    /// 画面が出てから「3」を出すまでの間（対戦カードから暗いところを抜けて、盤面を目に入れる間）。
+    /// この間はカウントダウンの経過時間が負（盤面だけを見せる）
+    static let countdownLeadIn: Double = 0.4
     /// GO! を出す時刻（カウントダウン開始から）。同時にパックが中央に現れる
     static var goTime: Double { Double(countdownNumbers.count) * countdownStep }
     /// GO! からパックを送り出すまでの間（GO! の文字が消えきってから動かす）
@@ -129,8 +132,7 @@ final class GameController: ObservableObject {
     func start() {
         guard phase == .ready else { return }
         phase = .countdown
-        countdown.elapsed = 0
-        SoundPlayer.shared.play(.countdown)
+        countdown.elapsed = -Self.countdownLeadIn
     }
 
     /// カウントダウン中に GameView から毎フレーム呼ぶ（一時停止中は呼ばない）
@@ -139,11 +141,11 @@ final class GameController: ObservableObject {
         let now = before + dt
         countdown.elapsed = now
 
-        // 次の数字・GO! に変わった瞬間に音を鳴らす
+        // 3・2・1・GO! に変わった瞬間に音を鳴らす（経過時間が 0 をまたいだら「3」）
         let count = Self.countdownNumbers.count
-        let stepBefore = Int(before / Self.countdownStep)
-        let stepNow = Int(now / Self.countdownStep)
-        if stepNow > stepBefore && stepNow <= count {
+        let stepBefore = Int(floor(before / Self.countdownStep))
+        let stepNow = Int(floor(now / Self.countdownStep))
+        if stepNow > stepBefore && stepNow >= 0 && stepNow <= count {
             SoundPlayer.shared.play(stepNow < count ? .countdown : .go)
         }
 
@@ -235,7 +237,7 @@ final class GameController: ObservableObject {
     // MARK: - 時間切れ
 
     private func handleTimeUp() {
-        SoundPlayer.shared.play(.point)
+        SoundPlayer.shared.play(engine.isOver ? .timeUp : .overtime)
         if engine.isOver {
             show(.timeUp, for: .infinity)
             finish(after: 1.5)
