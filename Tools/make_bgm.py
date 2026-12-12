@@ -1,7 +1,9 @@
 """BGM を合成して wav に書き出す（44.1 kHz / 16 bit / ステレオ、つなぎ目なくくり返せるループ）。
 
-使い方: python Tools/make_bgm.py AirHockeyPro/Resources/Music
-（全曲で 1 分ほどかかる）
+使い方: python Tools/make_bgm.py 出力フォルダ（全曲で 1 分ほどかかる）
+アプリには m4a にして入れる（wav のままだと 6 曲で 27 MB、m4a なら 3 MB ほど）:
+  Windows: powershell -File Tools/to_m4a.ps1 -In 出力フォルダ/title_bgm.wav -Out AirHockeyPro/Resources/Music/title_bgm.m4a
+  Mac:     afconvert -f m4af -d aac -b 160000 title_bgm.wav title_bgm.m4a
 
 - title_bgm.wav         タイトル画面（128 BPM・16 小節）
 - menu_bgm.wav          初期画面・履歴画面（104 BPM・16 小節）
@@ -468,7 +470,16 @@ def ready():
     mix += 0.2 * reverb(s.bus('pad') + s.bus('drums') * 0.3, 1.4, dark=0.9)
     return s.finish(mix, 0.5, lowpass=1200)
 
-def write(path, x):
+# 書き出すファイルの前後に付ける「のりしろ」（フレーム数）。
+# 1 周の最後の MARGIN を頭に、最初の MARGIN を終わりに付けておく。
+# m4a（AAC）にすると頭に数十ミリ秒の無音とひずみが入るが、アプリ（BGMPlayer）は
+# 先頭から MARGIN 進んだところから 1 周ぶんだけを切り出してくり返すので、つなぎ目は途切れない。
+# BGMPlayer.margin と同じ値にすること
+MARGIN = 8192
+
+def write(path, x, margin=MARGIN):
+    if margin:
+        x = np.concatenate([x[:, -margin:], x, x[:, :margin]], axis=1)
     data = (np.clip(x.T, -1, 1) * 32767).astype('<i2').tobytes()
     with wave.open(path, 'wb') as w:
         w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes(data)
@@ -485,4 +496,5 @@ if __name__ == '__main__':
     for out in sys.argv[1:]:
         for name, x in rendered.items():
             write(f'{out}/{name}.wav', x)
-            print(f'{out}/{name}.wav  {x.shape[1] / SR:.2f} s')
+            # 1 周のフレーム数は BGMPlayer.loopFrames に書く
+            print(f'{out}/{name}.wav  1 周 {x.shape[1]} フレーム（{x.shape[1] / SR:.2f} 秒）')

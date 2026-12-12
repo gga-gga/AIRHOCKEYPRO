@@ -62,18 +62,23 @@ BGM は iOS 版で追加しました（`Resources/Music`。すべて `Tools/make
 
 | ファイル | 流れる場面 |
 |---|---|
-| `title_bgm.wav` | タイトル画面（タップしたらフェードアウト） |
-| `menu_bgm.wav` | HOME・履歴画面（行き来しても止めずに続ける） |
-| `ready_bgm.wav` | 2 人対戦の準備画面（重低音だけのシンプルなくり返し） |
-| `play_bgm.wav` | 対戦画面（GO! から。ゴールの演出中は音量を下げ、一時停止で止める） |
-| `play_tension_bgm.wav` | 残り 10 秒・延長戦で `play_bgm` に重ねる層（同じ長さ・速さで同時に鳴らしておき、音量だけ上げる） |
-| `result_bgm.wav` | 結果画面（WIN の音のあと） |
+| `title_bgm.m4a` | タイトル画面（タップしたらフェードアウト） |
+| `menu_bgm.m4a` | HOME・履歴画面（行き来しても止めずに続ける） |
+| `ready_bgm.m4a` | 2 人対戦の準備画面（重低音だけのシンプルなくり返し） |
+| `play_bgm.m4a` | 対戦画面（GO! から。ゴールの演出中は音量を下げ、一時停止で止める） |
+| `play_tension_bgm.m4a` | 残り 10 秒・延長戦で `play_bgm` に重ねる層（同じ長さ・速さで同時に鳴らしておき、音量だけ上げる） |
+| `result_bgm.m4a` | 結果画面（WIN の音のあと） |
 
 対戦カードの 2.5 秒と、試合が決まってから結果画面までは BGM を止めて効果音だけにしています。
 アプリが裏に回ったら止め、戻ったら続きから鳴らします。音の設定は効果音と同じで、他のアプリの音楽は止めず、消音スイッチに従います。
-曲を作り直すには `python Tools/make_bgm.py AirHockeyPro/Resources/Music` を実行します（Python と numpy）。
-wav のままだと 6 曲で約 27 MB あるので、Mac で `afconvert -f m4af -d aac -b 160000 title_bgm.wav title_bgm.m4a` のように
-m4a にして wav と入れ替えると数 MB になります（`BGMPlayer` は m4a があれば m4a を使います）。
+曲は AAC（160 kbps）の m4a で、6 曲で約 3.3 MB です（wav のままだと約 27 MB）。
+AAC は頭に数十ミリ秒の無音が入り、そのままくり返すとつなぎ目に隙間ができるので、曲ファイルの前後には
+1 周の続きを「のりしろ」（8192 フレーム）として付けてあり、`BGMPlayer` は読み込んだ音からちょうど 1 周を切り出して
+`AVAudioEngine` でくり返します（頭の無音が何フレームでも、つなぎ目は途切れない）。
+曲を作り直すには、`python Tools/make_bgm.py 出力フォルダ` で wav を書き出し（Python と numpy）、
+Windows なら `powershell -File Tools/to_m4a.ps1 -In 出力フォルダ/title_bgm.wav -Out AirHockeyPro/Resources/Music/title_bgm.m4a`
+（Windows に入っている Media Foundation の AAC エンコーダーを使う）、Mac なら `afconvert -f m4af -d aac -b 160000` で m4a にします。
+曲の長さを変えたときは、書き出しで表示される 1 周のフレーム数を `BGMPlayer.loopFrames` に書いてください。
 
 日本語は同じベースラインだと下がって見えるので、文字の大きさの 0.07 倍だけ持ち上げ（`AppFont.japaneseRise`）、
 持ち上げた日本語も含めた文字全体が欄の上下中央に来るように置いています。
