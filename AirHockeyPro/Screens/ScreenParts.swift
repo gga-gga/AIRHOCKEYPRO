@@ -28,6 +28,20 @@ struct ArenaBackground: View {
     /// 斜めの傾き（横 / 縦）。名前プレートのストライプと同じ
     static let slant: CGFloat = 25.0 / 59.0
 
+    /// 細い斜線（画面全体）。対戦画面の地（PlayBackground）でも使う
+    static func drawHatch(in context: inout GraphicsContext, size: CGSize, space: BoardSpace, opacity: Double = 0.035) {
+        let step = space.length(26)
+        guard step > 0 else { return }
+        var hatch = Path()
+        var x = -size.height * slant
+        while x < size.width {
+            hatch.move(to: CGPoint(x: x, y: size.height))
+            hatch.addLine(to: CGPoint(x: x + size.height * slant, y: 0))
+            x += step
+        }
+        context.stroke(hatch, with: .color(.white.opacity(opacity)), lineWidth: space.length(2))
+    }
+
     var body: some View {
         Canvas { context, size in
             let space = BoardSpace(container: size, design: Board.size)
@@ -36,16 +50,7 @@ struct ArenaBackground: View {
             context.fill(full, with: .linearGradient(Gradient(colors: [Color(hex: 0x2E2E2E), Color(hex: 0x141414)]),
                                                      startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
 
-            // 細い斜線（画面全体）
-            let step = space.length(26)
-            var hatch = Path()
-            var x = -size.height * Self.slant
-            while x < size.width {
-                hatch.move(to: CGPoint(x: x, y: size.height))
-                hatch.addLine(to: CGPoint(x: x + size.height * Self.slant, y: 0))
-                x += step
-            }
-            context.stroke(hatch, with: .color(.white.opacity(0.035)), lineWidth: space.length(2))
+            Self.drawHatch(in: &context, size: size, space: space)
 
             // 斜めの帯：盤面座標で y1 の高さで左端が x0、幅 w。上へ行くほど右へずれる
             func band(x0: CGFloat, y0: CGFloat, y1: CGFloat, width w: CGFloat, color: Color) {
@@ -238,13 +243,15 @@ struct NamePlate: View {
     let stripe: Color
     let size: CGSize
     let space: BoardSpace
+    /// 文字の大きさ（盤面座標）
+    var fontSize: CGFloat = 53
 
     var body: some View {
         let w = space.length(size.width), h = space.length(size.height)
         PlateBackground(stripe: stripe)
             .frame(width: w, height: h)
             .overlay(
-                FittedName(text: name, color: Palette.nameText, fontSize: space.length(53),
+                FittedName(text: name, color: Palette.nameText, fontSize: space.length(fontSize),
                            width: PlateBackground.faceWidth(width: w, height: h), height: h * 0.84)
             )
     }

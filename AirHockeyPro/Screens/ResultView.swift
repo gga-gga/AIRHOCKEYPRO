@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// 結果画面。初期画面と同じく、赤（プレイヤー1）は左から、青（プレイヤー2）は右から差し込む斜めの帯。
+/// 結果画面（CPU 対戦）。2 人対戦では TwoPlayerResultView を出す（効果音と曲の流れは同じ）。
+/// 初期画面と同じく、赤（プレイヤー1）は左から、青（プレイヤー2）は右から差し込む斜めの帯。
 ///
 /// - 勝った側は大きな帯に WIN と名前（長い名前は 2 行に折り返す）
 /// - その下に得点（対戦画面の得点の列を横にしたもの）
@@ -29,15 +30,22 @@ struct ResultView: View {
     private static let loserBand: ClosedRange<CGFloat> = 830...970
 
     var body: some View {
-        ArenaScreen { space in
-            TimelineView(.animation(paused: isSettled)) { timeline in
-                let t = isSettled ? Self.introLength : timeline.date.timeIntervalSince(startDate)
-                content(space, t: t)
+        Group {
+            if result.isTwoPlayer {
+                // 2 人対戦は、上下の端の 2 人それぞれに向けた画面
+                TwoPlayerResultView(result: result, onBack: onBack)
+            } else {
+                ArenaScreen { space in
+                    TimelineView(.animation(paused: isSettled)) { timeline in
+                        let t = isSettled ? Self.introLength : timeline.date.timeIntervalSince(startDate)
+                        content(space, t: t)
+                    }
+                }
             }
         }
         .onAppear {
             startDate = Date()
-            // 帯が差し込む → WIN → 得点、の動きに合わせて鳴らす
+            // 帯が差し込む → WIN → 得点、の動きに合わせて鳴らす（2 人対戦の画面も同じ時刻）
             SoundPlayer.shared.play(.whoosh)
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.winPopTime) { SoundPlayer.shared.play(.win) }
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.scorePopTime) { SoundPlayer.shared.play(.resultScore) }

@@ -17,7 +17,57 @@ enum Palette {
     static let blueMouth = Color(hex: 0xCAEEFB)
 }
 
-/// 対戦画面の背景・台・ゴールをコードで描く（動かない部分）。
+/// 対戦画面の地（台の後ろ）：暗い地に、上の赤の陣地からは赤、下の青の陣地からは青がにじみ、
+/// センターラインの延長に細い光が横切る。にじんだ色はゆっくり呼吸する（5 秒ほどで明るく・暗く）。
+/// 台が揺れても地は揺らさない（GameScreen で揺れるビューの外に置く）
+struct PlayBackground: View {
+    @State private var isBright = false
+
+    var body: some View {
+        ZStack {
+            Canvas { context, size in
+                let space = BoardSpace(container: size, design: Board.size)
+                guard space.scale > 0 else { return }
+                let full = Path(CGRect(origin: .zero, size: size))
+                context.fill(full, with: .linearGradient(
+                    Gradient(stops: [.init(color: Color(hex: 0x2A1414), location: 0),
+                                     .init(color: Color(hex: 0x161616), location: 0.5),
+                                     .init(color: Color(hex: 0x101C24), location: 1)]),
+                    startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+                ArenaBackground.drawHatch(in: &context, size: size, space: space, opacity: 0.03)
+            }
+            // 赤と青のにじみ（ここだけ不透明度を変えて呼吸させる）
+            Canvas { context, size in
+                let space = BoardSpace(container: size, design: Board.size)
+                guard space.scale > 0 else { return }
+                let full = Path(CGRect(origin: .zero, size: size))
+                func glow(_ x: CGFloat, _ y: CGFloat, _ color: Color, _ alpha: Double) {
+                    context.fill(full, with: .radialGradient(
+                        Gradient(colors: [color.opacity(alpha), color.opacity(0)]),
+                        center: space.point(x, y), startRadius: 0, endRadius: space.length(760)))
+                }
+                glow(450, -80, Palette.redDark, 0.55)
+                glow(450, 1380, Palette.blueDark, 0.7)
+            }
+            .opacity(isBright ? 1 : 0.7)
+            .animation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true), value: isBright)
+            // センターラインの延長の細い光（画面の端で消える）
+            Canvas { context, size in
+                let space = BoardSpace(container: size, design: Board.size)
+                guard space.scale > 0 else { return }
+                let y = space.point(0, Board.center.y).y
+                let height = space.length(5)
+                context.fill(Path(CGRect(x: 0, y: y - height / 2, width: size.width, height: height)),
+                             with: .linearGradient(Gradient(colors: [.white.opacity(0), .white.opacity(0.22), .white.opacity(0)]),
+                                                   startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)))
+            }
+        }
+        .allowsHitTesting(false)
+        .onAppear { isBright = true }
+    }
+}
+
+/// 対戦画面の台・ゴールをコードで描く（動かない部分。地は PlayBackground）。
 /// 座標はすべて盤面座標（900 x 1300）。画面サイズに合わせて拡大縮小して描く。
 struct GameTableView: View {
     /// 右上の角に中断ボタンの台を描くか（CPU 対戦では上側の中断ボタンがないので false）
@@ -73,8 +123,8 @@ struct BoardArt {
         return Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
     }
 
+    /// 台まわり（外枠・名前プレート・台・ゴール）。地は PlayBackground が後ろに描く
     func drawGameTable(in context: inout GraphicsContext, size: CGSize) {
-        drawBackground(in: &context, size: size)
         drawFrame(in: &context)
         drawPlate(in: &context, stripe: Palette.redLight, flipped: false)
         drawPlate(in: &context, stripe: Palette.blueLight, flipped: true)
@@ -85,53 +135,6 @@ struct BoardArt {
                  mouth: Palette.redMouth, flipped: false)
         drawGoal(in: &context, fill: Palette.blueDark, outline: Palette.blueLight,
                  mouth: Palette.blueMouth, flipped: true)
-    }
-
-    // MARK: - 背景（灰色の地に "AIR HOCKEY PRO" を敷き詰める）
-
-    func drawBackground(in context: inout GraphicsContext, size: CGSize) {
-        context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Palette.background))
-
-        // 規則正しいタイル模様：
-        //   ・1 行に同じ間隔（period）で並べる
-        //   ・行は rowHeight ごと、1 行下がるたびに period の 1/6 だけ左へずらす
-        //     （6 行で一巡する斜めの模様。デザインカンプと同じ配置）
-        let textWidth: CGFloat = 240     // 文字列 1 つの幅（盤面座標）
-        let period: CGFloat = 265.5      // 文字列の繰り返し間隔
-        let rowHeight: CGFloat = 60
-        let shiftPerRow = -period / 6
-        let firstRowY: CGFloat = 20      // 1 行目の文字の中心
-        let firstRowX: CGFloat = 99      // 1 行目の文字列の左端
-
-        // 端末のフォントでも幅がちょうど textWidth になるよう文字サイズを合わせる
-        func resolved(_ fontSize: CGFloat) -> GraphicsContext.ResolvedText {
-            context.resolve(
-                Text("AIR HOCKEY PRO")
-                    .font(.system(size: fontSize, weight: .bold).width(.condensed))
-                    .foregroundColor(Palette.backgroundText)
-            )
-        }
-        let unbounded = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
-        let probe = resolved(s(40))
-        let measured = probe.measure(in: unbounded).width
-        let text = measured > 0 ? resolved(s(40) * s(textWidth) / measured) : probe
-
-        // 画面全体（盤面の外側も含む）を盤面座標で覆う
-        let topLeft = space.boardPoint(.zero)
-        let bottomRight = space.boardPoint(CGPoint(x: size.width, y: size.height))
-
-        var row = Int(((topLeft.y - firstRowY) / rowHeight).rounded(.down)) - 1
-        while firstRowY + CGFloat(row) * rowHeight < bottomRight.y + rowHeight {
-            let y = firstRowY + CGFloat(row) * rowHeight
-            // この行の文字列の開始位置のうち、画面左端より少し左のものから並べる
-            let base = firstRowX + CGFloat(row) * shiftPerRow
-            var x = base - (((base - topLeft.x) / period).rounded(.down) + 1) * period
-            while x < bottomRight.x {
-                context.draw(text, at: space.point(x, y), anchor: .leading)
-                x += period
-            }
-            row += 1
-        }
     }
 
     // MARK: - 八角形の外枠

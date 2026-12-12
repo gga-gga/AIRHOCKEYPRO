@@ -245,6 +245,8 @@ enum Ease {
     static func clamp(_ v: Double) -> Double { min(max(v, 0), 1) }
     static func outCubic(_ x: Double) -> Double { 1 - pow(1 - x, 3) }
     static func inCubic(_ x: Double) -> Double { x * x * x }
+    /// ゆっくり出て、ゆっくり止まる
+    static func inOutCubic(_ x: Double) -> Double { x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2 }
     /// 少し行き過ぎてから戻る
     static func outBack(_ x: Double) -> Double {
         let c = 1.7

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 対戦画面（Android 版 GameActivity + ポーズダイアログ）。
-/// 背景・台は GameTableView がコードで描き、その上にマレットとパック（GameView）、
+/// 地は PlayBackground、台は GameTableView がコードで描き、その上にマレットとパック（GameView）、
 /// さらに得点・名前・中断ボタンを重ねる。
 /// iPad を机に置いて向かい合って遊ぶ前提で、プレイヤー1（赤・上）の名前は上下反転。
 struct GameScreen: View {
@@ -62,6 +62,10 @@ struct GameScreen: View {
             let midY = Board.center.y
 
             ZStack(alignment: .topLeading) {
+                // 台の後ろの地（揺らさない）
+                PlayBackground()
+                    .frame(width: geo.size.width, height: geo.size.height)
+
                 // 台とマレット・パック（速いショットやゴールで揺れる）
                 ZStack {
                     GameTableView(showsTopPauseBase: !isCPUMatch)
@@ -122,7 +126,8 @@ struct GameScreen: View {
         .persistentSystemOverlays(.hidden)
         .onAppear {
             controller.onFinish = { s1, s2 in
-                onFinish(MatchResult(player1: player1, player2: player2, score1: s1, score2: s2))
+                onFinish(MatchResult(player1: player1, player2: player2, score1: s1, score2: s2,
+                                     isTwoPlayer: !isCPUMatch))
             }
             controller.start()
             withAnimation(.easeOut(duration: 0.25)) { cover = 0 }

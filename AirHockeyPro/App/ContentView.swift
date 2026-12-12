@@ -6,6 +6,8 @@ struct MatchResult: Equatable {
     let player2: String
     let score1: Int
     let score2: Int
+    /// 2 人対戦（結果画面を 2 人それぞれに向ける）。CPU 対戦なら false
+    var isTwoPlayer = false
 }
 
 /// 画面遷移（Android 版の各 Activity に相当）
