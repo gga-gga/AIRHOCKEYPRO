@@ -43,7 +43,7 @@ struct ContentView: View {
         .preferredColorScheme(.light)
     }
 
-    /// タイトル → HOME、結果 → HOME、HOME と履歴の行き来は、斜めの帯が横切って画面を替える（iOS 版で追加）。
+    /// タイトル → HOME、結果 → HOME、HOME と履歴の行き来、HOME → 準備画面（2 人対戦）は、斜めの帯が横切って画面を替える（iOS 版で追加）。
     /// 帯が画面を覆いきったところ（Curtain.swapTime）で替える。帯が出ている間の次の切り替えは受けつけない
     private func switchWithCurtain(to next: Screen, whoosh: Bool = true) {
         guard curtainStart == nil else { return }
@@ -63,9 +63,13 @@ struct ContentView: View {
             case .menu:
                 MenuView(
                     onStart: { p1, p2, cpu, rules in
-                        // 2 人対戦では、まずタブレットを 2 人の間に置く時間を取ってから対戦カードへ
-                        screen = cpu == nil ? .ready(player1: p1, player2: p2, rules: rules)
-                                            : .intro(player1: p1, player2: p2, cpu: cpu, rules: rules)
+                        // 2 人対戦では、まずタブレットを 2 人の間に置く時間を取ってから対戦カードへ（準備画面へは帯で替える）。
+                        // CPU 対戦の対戦カードは帯が差し込む演出から始まるので、帯で隠さずにそのまま替える
+                        if cpu == nil {
+                            switchWithCurtain(to: .ready(player1: p1, player2: p2, rules: rules))
+                        } else {
+                            screen = .intro(player1: p1, player2: p2, cpu: cpu, rules: rules)
+                        }
                     },
                     onShowHistory: { switchWithCurtain(to: .history) }
                 )
