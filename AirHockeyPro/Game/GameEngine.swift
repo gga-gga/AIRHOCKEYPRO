@@ -95,12 +95,23 @@ final class GameEngine {
     private var redWasTouching = false
     private var blueWasTouching = false
 
+    /// このフレームでパックが壁（ゴールの外の上下の壁・丸い角も）に当たったか
+    private var wallTouchedInStep = false
+    /// 前のフレームで壁に当たっていたか（マレットで壁に押しつけている間は音を鳴らし直さない）
+    private var wallWasTouching = false
+    /// 壁の音を次に鳴らせるまでのフレーム数
+    private var wallSoundCooldown = 0
+    /// 壁の音どうしの最短の間隔（フレーム。3 = 0.05 秒）
+    static let wallSoundInterval = 3
+
     /// CPU 対戦のときは上側（赤）を CPU が動かす。nil なら 2 人対戦
     private var cpu: CPUPlayer?
     var isCPUMatch: Bool { cpu != nil }
 
     // MARK: - イベント
 
+    /// パックが壁で跳ね返った。1 フレームに 1 回まで、壁に当たり始めたときだけ知らせる
+    /// （マレットで壁に押しつけて当たり続けても連打しない）
     var onWallBounce: (() -> Void)?
     /// マレットがパックを打った（打ち返した速さ, 打ったマレットの半径）
     var onMalletHit: ((_ speed: CGFloat, _ malletRadius: CGFloat) -> Void)?
@@ -212,6 +223,7 @@ final class GameEngine {
         var blueTouching = false
         /// このフレームで触れ始めたマレットの半径（音の鳴らし分けに使う）
         var hitRadius: CGFloat?
+        wallTouchedInStep = false
 
         for _ in 0..<substeps {
             puck.x += velocity.dx / CGFloat(substeps)
@@ -220,6 +232,7 @@ final class GameEngine {
             if resolveWallsAndGoals() {
                 redWasTouching = false
                 blueWasTouching = false
+                wallWasTouching = false
                 return
             }
 
@@ -234,6 +247,16 @@ final class GameEngine {
                 lastHitTop = false
             }
         }
+
+        // 音などはフレームの計算が全部終わってから、1 フレームに 1 回だけ知らせる
+        if wallSoundCooldown > 0 {
+            wallSoundCooldown -= 1
+        }
+        if wallTouchedInStep && !wallWasTouching && wallSoundCooldown == 0 {
+            wallSoundCooldown = Self.wallSoundInterval
+            onWallBounce?()
+        }
+        wallWasTouching = wallTouchedInStep
 
         // 触れ始めた瞬間だけ知らせる（音・画面の揺れ）
         if let radius = hitRadius {
@@ -310,11 +333,11 @@ final class GameEngine {
         if puck.x - r < Board.wallLeft {
             puck.x = Board.wallLeft + r
             velocity.dx = abs(velocity.dx)
-            onWallBounce?()
+            wallTouchedInStep = true
         } else if puck.x + r > Board.wallRight {
             puck.x = Board.wallRight - r
             velocity.dx = -abs(velocity.dx)
-            onWallBounce?()
+            wallTouchedInStep = true
         }
 
         // 丸い角（ゴールの幅にはかからない）：角の内側へ戻し、壁の向きに対して鏡のように跳ね返す
@@ -325,7 +348,7 @@ final class GameEngine {
                 velocity.dx -= 2 * outward * o.normal.dx
                 velocity.dy -= 2 * outward * o.normal.dy
             }
-            onWallBounce?()
+            wallTouchedInStep = true
             return false
         }
 
@@ -364,7 +387,7 @@ final class GameEngine {
             puck.y = Board.wallBottom - r
             velocity.dy = -abs(velocity.dy)
         }
-        onWallBounce?()
+        wallTouchedInStep = true
         return false
     }
 
@@ -392,6 +415,8 @@ final class GameEngine {
         velocity = CGVector(dx: 0, dy: towardBottom ? Self.resetPuckSpeed : -Self.resetPuckSpeed)
         isPuckMoving = true
         lastHitTop = nil
+        wallWasTouching = false
+        wallSoundCooldown = 0
         recentFrames.removeAll()   // 中央へ瞬間移動した軌跡を描かないように
     }
 

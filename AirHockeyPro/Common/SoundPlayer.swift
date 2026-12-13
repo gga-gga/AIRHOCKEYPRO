@@ -1,7 +1,14 @@
 import AVFoundation
+import QuartzCore
 
 /// 効果音（Android 版の SoundPool に相当）。
-/// 同じ音を重ねて鳴らせるよう、効果音ごとに複数のプレイヤーを用意して順番に使う。
+///
+/// 鳴らす瞬間に止まらないよう AVAudioEngine で鳴らす（パックの計算と同じ流れから呼ばれるため）。
+/// - 起動時に全部の音を PCM に読み込んでおく（mp3 の展開や頭出しを鳴らすときにしない）
+/// - エンジンは動かしたままにして、音の出力が休まないようにする（無音のあとの 1 音目が遅れない）
+/// - play() は読み込んだ音を声（AVAudioPlayerNode）に渡すだけで、すぐ戻る
+/// - 同じ形式（サンプルレート・チャンネル数）の音は声を共有し、空いている声から使う。
+///   全部ふさがっていたら、いちばん早く鳴り終わる声を止めて使う
 final class SoundPlayer {
     static let shared = SoundPlayer()
 
@@ -27,10 +34,41 @@ final class SoundPlayer {
         case matchPoint = "matchpoint_sound"        // 先取点で「あと 1 点」になった（MATCH POINT）
     }
 
-    private let voicesPerEffect = 4
-    private var pools: [Effect: [AVAudioPlayer]] = [:]
-    private var nextIndex: [Effect: Int] = [:]
+    /// 同じ形式の音で同時に鳴らせる数
+    private let voicesPerFormat = 8
+
+    /// 音を鳴らす声。busyUntil は鳴り終わる予定の時刻（CACurrentMediaTime）
+    private final class Voice {
+        let node = AVAudioPlayerNode()
+        var busyUntil: CFTimeInterval = 0
+    }
+
+    /// 同じ形式の音で共有する声
+    private final class VoiceGroup {
+        let format: AVAudioFormat
+        let voices: [Voice]
+
+        init(format: AVAudioFormat, count: Int) {
+            self.format = format
+            voices = (0..<count).map { _ in Voice() }
+        }
+
+        /// 空いている声。なければいちばん早く鳴り終わる声
+        func pick(now: CFTimeInterval) -> Voice {
+            voices.first { $0.busyUntil <= now }
+                ?? voices.min { $0.busyUntil < $1.busyUntil }!
+        }
+    }
+
+    private var engine = AVAudioEngine()
+    private var buffers: [Effect: AVAudioPCMBuffer] = [:]
+    private var groups: [VoiceGroup] = []
+    /// 効果音ごとに使う声の組（groups の添字）
+    private var groupOfEffect: [Effect: Int] = [:]
     private var isPrepared = false
+    /// アプリが前に出ているか（裏に回っている間はエンジンを止めておく）
+    private var isAppActive = true
+    private var observers: [NSObjectProtocol] = []
 
     private init() {}
 
@@ -38,30 +76,134 @@ final class SoundPlayer {
         guard !isPrepared else { return }
         isPrepared = true
 
+        configureSession()
+        loadBuffers()
+        buildEngine()
+        observeAudioSystem()
+    }
+
+    func play(_ effect: Effect) {
+        guard let buffer = buffers[effect], let index = groupOfEffect[effect] else { return }
+        guard ensureRunning() else { return }
+
+        let now = CACurrentMediaTime()
+        let voice = groups[index].pick(now: now)
+        // 鳴っている途中の声なら、その音を止めてこの音に替える
+        voice.node.scheduleBuffer(buffer, at: nil, options: .interrupts, completionHandler: nil)
+        if !voice.node.isPlaying {
+            voice.node.play()
+        }
+        voice.busyUntil = now + Double(buffer.frameLength) / buffer.format.sampleRate
+    }
+
+    /// アプリが前に出た・裏に回った（裏では音の出力を休ませて電池を使わない）
+    func setAppActive(_ active: Bool) {
+        guard isPrepared, isAppActive != active else { return }
+        isAppActive = active
+        if active {
+            _ = ensureRunning()
+        } else {
+            // 止めておけば、戻ったときに ensureRunning() が声を空にして動かし直す
+            engine.stop()
+        }
+    }
+
+    // MARK: - 下ごしらえ
+
+    private func configureSession() {
         // 他のアプリの音楽を止めず、消音スイッチにも従う
         try? AVAudioSession.sharedInstance().setCategory(.ambient, mode: .default)
         try? AVAudioSession.sharedInstance().setActive(true)
+    }
 
+    /// 全部の音を PCM に読み込み、形式ごとに声の組を割り当てる
+    private func loadBuffers() {
         for effect in Effect.allCases {
             let url = Bundle.main.url(forResource: effect.rawValue, withExtension: "mp3")
                 ?? Bundle.main.url(forResource: effect.rawValue, withExtension: "wav")
-            guard let url else {
+            guard let url,
+                  let file = try? AVAudioFile(forReading: url),
+                  let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
+                                                frameCapacity: AVAudioFrameCount(file.length)),
+                  (try? file.read(into: buffer)) != nil,
+                  buffer.frameLength > 0 else {
                 continue
             }
-            pools[effect] = (0..<voicesPerEffect).compactMap { _ in
-                let player = try? AVAudioPlayer(contentsOf: url)
-                player?.prepareToPlay()
-                return player
+            buffers[effect] = buffer
+
+            if let index = groups.firstIndex(where: { $0.format.isEqual(buffer.format) }) {
+                groupOfEffect[effect] = index
+            } else {
+                groups.append(VoiceGroup(format: buffer.format, count: voicesPerFormat))
+                groupOfEffect[effect] = groups.count - 1
             }
         }
     }
 
-    func play(_ effect: Effect) {
-        guard let pool = pools[effect], !pool.isEmpty else { return }
-        let index = nextIndex[effect, default: 0]
-        let player = pool[index]
-        player.currentTime = 0
-        player.play()
-        nextIndex[effect] = (index + 1) % pool.count
+    /// 声をエンジンにつないで動かす
+    private func buildEngine() {
+        for group in groups {
+            for voice in group.voices {
+                engine.attach(voice.node)
+                engine.connect(voice.node, to: engine.mainMixerNode, format: group.format)
+            }
+        }
+        engine.prepare()
+        _ = ensureRunning()
+    }
+
+    /// エンジンが止まっていたら動かす（音の経路が変わった・割り込みのあとなど）。動いていれば true
+    @discardableResult
+    private func ensureRunning() -> Bool {
+        guard isAppActive, !groups.isEmpty else { return false }
+        if engine.isRunning { return true }
+        do {
+            try engine.start()
+        } catch {
+            return false
+        }
+        // 止まっていた間の声は状態があてにならないので、全部空にして動かし直す
+        for group in groups {
+            for voice in group.voices {
+                voice.node.stop()
+                voice.node.play()
+                voice.busyUntil = 0
+            }
+        }
+        return true
+    }
+
+    private func observeAudioSystem() {
+        let center = NotificationCenter.default
+
+        // イヤホンの抜き差しなどで音の経路が変わるとエンジンが止まるので、すぐ動かし直す
+        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange,
+                                            object: nil, queue: .main) { [weak self] note in
+            guard let self, (note.object as? AVAudioEngine) === self.engine else { return }
+            self.ensureRunning()
+        })
+
+        // 電話などの割り込みが終わったら動かし直す
+        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification,
+                                            object: nil, queue: .main) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+            self?.ensureRunning()
+        })
+
+        // 音のシステムそのものが作り直されたら、エンジンも作り直す
+        observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification,
+                                            object: nil, queue: .main) { [weak self] _ in
+            self?.rebuildEngine()
+        })
+    }
+
+    private func rebuildEngine() {
+        engine.stop()
+        engine = AVAudioEngine()
+        let formats = groups.map(\.format)
+        groups = formats.map { VoiceGroup(format: $0, count: voicesPerFormat) }
+        configureSession()
+        buildEngine()
     }
 }

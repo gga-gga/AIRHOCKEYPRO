@@ -35,9 +35,11 @@ struct ContentView: View {
                     .ignoresSafeArea()
             }
         }
-        // アプリが裏に回ったら BGM を止め、戻ったら続きから（試合中は一時停止のまま）
+        // アプリが裏に回ったら BGM を止め、戻ったら続きから（試合中は一時停止のまま）。
+        // 効果音のエンジンも裏では止めておく
         .onChange(of: scenePhase) { _, phase in
             BGMPlayer.shared.setAppActive(phase == .active)
+            SoundPlayer.shared.setAppActive(phase == .active)
         }
         .statusBarHidden()
         .preferredColorScheme(.light)
