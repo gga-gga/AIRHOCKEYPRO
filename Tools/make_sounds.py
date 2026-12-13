@@ -197,18 +197,23 @@ def vs_hit():
     x[:len(noise)] += 0.5 * lowpass(noise, 900) * env(nt, 0.0008, 0.015)
     return x
 
-# ---- 対戦カード画面（2.5 秒）：帯が差し込む「シュッ、シュッ」→ VS の重低音
+# ---- 対戦カード画面（3.15 秒）：赤の帯が差し込む「シュッ」と止まる「ドン」→ 間（心臓の音のような低い 2 拍で焦らす）
+#      → 0.8 秒に青の帯の大きな「シュッ」と「ドン」→ 1.3 秒に VS の重低音
 #      → 最後の 1 秒ほどで駆け上がり、対戦画面に切り替わる瞬間に切れる
 def intro():
-    dur = 2.5; n = int(SR * dur)
+    dur = 3.15; n = int(SR * dur)
     x = np.zeros(n)
     def put(start, sig, gain=1.0):
         i = int(start * SR); x[i:i + len(sig)] += gain * sig[:n - i]
     w = whoosh(); w = w / np.max(np.abs(w))
     put(0.00, w, 0.35)
-    put(0.10, w, 0.30)
-    v = vs_hit(); put(0.45, v / np.max(np.abs(v)), 1.0)
-    r = start(stab=False); put(1.55, r / np.max(np.abs(r)), 0.7)
+    put(0.28, kick(dur=0.25, f0=130, f1=45, tau=0.07), 0.55)                     # 赤が止まる
+    put(0.48, kick(dur=0.2, f0=90, f1=40, tau=0.06), 0.35)                       # ドクン、
+    put(0.63, kick(dur=0.2, f0=90, f1=40, tau=0.06), 0.45)                       # ドクン
+    put(0.80, w, 0.45)
+    put(1.08, kick(dur=0.25, f0=130, f1=45, tau=0.07), 0.65)                     # 青が止まる
+    v = vs_hit(); put(1.30, v / np.max(np.abs(v)), 1.0)
+    r = start(stab=False); put(dur - 0.95, r / np.max(np.abs(r)), 0.7)
     return x
 
 # ---- タイトル画面：ロゴが叩きつけられる音。VS と同じ重低音に、明るい和音の「ジャーン」とシンバルを重ねる
