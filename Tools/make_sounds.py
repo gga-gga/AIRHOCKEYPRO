@@ -197,22 +197,44 @@ def vs_hit():
     x[:len(noise)] += 0.5 * lowpass(noise, 900) * env(nt, 0.0008, 0.015)
     return x
 
-# ---- 対戦カード画面（3.15 秒）：赤の帯が差し込む「シュッ」と止まる「ドン」→ 間（心臓の音のような低い 2 拍で焦らす）
-#      → 0.8 秒に青の帯の大きな「シュッ」と「ドン」→ 1.3 秒に VS の重低音
-#      → 最後の 1 秒ほどで駆け上がり、対戦画面に切り替わる瞬間に切れる
+# ---- 対戦カード画面の帯が差し込む「シュッ」。帯は差し込み始めがいちばん速く、0.15 秒ほどでほぼ止まるので、
+#      音も鳴り始めがいちばん強く高く、帯の速さ（(1 - t / 0.3) の 2 乗）に合わせて弱く低くなる。
+#      結果画面の「シュッ」（whoosh）はゆっくりふくらむので、こちらとは別に作る
+def band_swish():
+    dur = 0.34; n = int(SR * dur); t = np.arange(n) / SR
+    noise = rng.standard_normal(n)
+    pre = 0.03                                                     # 帯が動き出す 0.03 秒前から少しだけ鳴らす
+    speed = np.where(t < pre, (t / pre) ** 2 * 0.5, np.clip(1 - (t - pre) / 0.3, 0, 1) ** 2)
+    sweep = 400 + 6000 * speed
+    hi = lowpass(noise, sweep) - lowpass(noise, sweep * 0.25)
+    return hi * speed
+
+# ---- 対戦カード画面の VS の「ドゥン」：重低音（vs_hit）に、小さなスピーカーでもはっきり聞こえる
+#      中低音の「ドゥン」（110 Hz → 55 Hz を歪ませたもの）と、叩いた瞬間の「パン」を重ねる
+def vs_boom():
+    v = vs_hit(); v = v / np.max(np.abs(v))
+    n = len(v); t = np.arange(n) / SR
+    f = 55 + 55 * np.exp(-t / 0.06)
+    body = np.sin(2 * np.pi * np.cumsum(f) / SR)
+    boom = lowpass(np.tanh(5.0 * body), 1600) * env(t, 0.001, 0.32)
+    noise = rng.standard_normal(int(SR * 0.05)); nt = np.arange(len(noise)) / SR
+    x = 0.8 * v + 0.55 * boom
+    x[:len(noise)] += 0.45 * lowpass(noise, 3000) * env(nt, 0.0005, 0.012)
+    return x
+
+# ---- 対戦カード画面（3.4 秒）：帯ごとに、差し込む「シュッ」（帯の動きと同時）。
+#      赤（0.35 秒）→ 間（音なしで焦らす）→ 青（1.05 秒）→ 1.55 秒に VS の「ドゥン」
+#      → 最後の 1 秒ほどで駆け上がり、対戦画面に切り替わる瞬間に切れる。時間は MatchIntroView と同じ
 def intro():
-    dur = 3.15; n = int(SR * dur)
+    dur = 3.4; n = int(SR * dur)
     x = np.zeros(n)
     def put(start, sig, gain=1.0):
         i = int(start * SR); x[i:i + len(sig)] += gain * sig[:n - i]
-    w = whoosh(); w = w / np.max(np.abs(w))
-    put(0.00, w, 0.35)
-    put(0.28, kick(dur=0.25, f0=130, f1=45, tau=0.07), 0.55)                     # 赤が止まる
-    put(0.48, kick(dur=0.2, f0=90, f1=40, tau=0.06), 0.35)                       # ドクン、
-    put(0.63, kick(dur=0.2, f0=90, f1=40, tau=0.06), 0.45)                       # ドクン
-    put(0.80, w, 0.45)
-    put(1.08, kick(dur=0.25, f0=130, f1=45, tau=0.07), 0.65)                     # 青が止まる
-    v = vs_hit(); put(1.30, v / np.max(np.abs(v)), 1.0)
+    w = band_swish(); w = w / np.max(np.abs(w))
+    red, blue, vs = 0.35, 1.05, 1.55
+    put(red - 0.03, w, 0.4)
+    put(blue - 0.03, w, 0.5)
+    v = vs_boom(); put(vs, v / np.max(np.abs(v)), 1.0)                           # VS が叩きつけられる瞬間
     r = start(stab=False); put(dur - 0.95, r / np.max(np.abs(r)), 0.7)
     return x
 

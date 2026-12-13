@@ -1,24 +1,28 @@
 import SwiftUI
 
-/// 対戦画面の前に 3.15 秒だけ出す「対戦カード」。
+/// 対戦画面の前に 3.4 秒だけ出す「対戦カード」。
 /// 誰と誰が、どのルールで戦うかを見せて、心の準備をする間をつくる。
 /// CPU 対戦では HOME の START のすぐあと、2 人対戦では準備画面（ReadyView）のあとに出す。
 ///
 /// CPU 対戦（人は下の 1 人なので、縦に持った向き）：
 ///
-/// - 0.0 秒：MATCH UP。赤（プレイヤー1・CPU）の帯が名前を乗せて左から差し込み、止まった瞬間に小さく揺れる
-/// - 0.45 秒：間をおいて焦らす。青の帯が差し込む右の端が、青くちらつきながら強く光っていく（次が来る合図）
-/// - 0.8 秒：青（プレイヤー2）の帯が右から叩きつけるように差し込み、止まった瞬間に小さく揺れる
-/// - 1.3 秒：中央に VS が叩きつけられる（白い光・輪・大きな揺れ）
-/// - 1.55 秒：下からルールがせり上がる
-/// - 2.75 秒：帯が左右へ飛び去り、VS がふくらんで消える。2.95 秒から暗くして、3.15 秒で対戦画面へ
+/// それぞれの帯は、差し込む前に、入ってくる画面の端がその帯の色でちらつきながら強く光っていく（次が来る合図）。
+///
+/// - 0.0 秒：MATCH UP。0.05 秒から左の端が赤く光っていく
+/// - 0.35 秒：赤（プレイヤー1・CPU）の帯が名前を乗せて左から差し込み、止まって見える瞬間（0.18 秒後）に小さく揺れる
+/// - 0.75 秒：間をおいて焦らす。右の端が青く光っていく
+/// - 1.05 秒：青（プレイヤー2）の帯が右から叩きつけるように差し込み、同じように小さく揺れる
+/// - 1.55 秒：中央に VS が叩きつけられる（重低音の「ドゥン」・白い光・輪・大きな揺れ）
+/// - 1.8 秒：下からルールがせり上がる
+/// - 3.0 秒：帯が左右へ飛び去り、VS がふくらんで消える。3.2 秒から暗くして、3.4 秒で対戦画面へ
 ///
 /// 2 人対戦（タブレットは 2 人の間に置いてあり、上下の端に 1 人ずつ座る）：
 /// 両方の人にとって正面になるよう、自分の帯（名前）は自分の側に自分の向きで出す（上の人のぶんは逆さ）。
 /// 共通の MATCH UP・VS・ルールは真ん中に、対戦中の文字と同じ横向きで出す。時間の流れは CPU 対戦と同じ
 ///
-/// 音（intro_sound）は 1 つのファイルに、帯の「シュッ」と止まる「ドン」、間の心臓の音のような 2 拍、VS の重低音、
-/// 対戦画面までの駆け上がりを、この時間に合わせてまとめてある
+/// 音（intro_sound）は 1 つのファイルに、帯ごとの「シュッ」（差し込み始めがいちばん強い）、
+/// VS の「ドゥン」、対戦画面までの駆け上がりを、この時間に合わせてまとめてある
+/// （Tools/make_sounds.py の intro()。時間を変えたら音も作り直す）
 struct MatchIntroView: View {
     let player1: String
     let player2: String
@@ -30,16 +34,19 @@ struct MatchIntroView: View {
     @State private var startDate = Date()
 
     /// この画面を出しておく時間
-    static let length = 3.15
-    /// 帯が差し込む長さ
+    static let length = 3.4
+    /// 帯が差し込む長さと、差し込み始めてから止まって見えるまで（ここで小さく揺らす）
     private static let slideLength = 0.3
-    /// 青の帯が来る前の合図（右の端の光）を始める時刻と、青の帯が差し込み始める時刻
-    private static let cueTime = 0.45
-    private static let blueTime = 0.8
-    private static let vsTime = 1.3
-    private static let ruleTime = 1.55
-    private static let exitTime = 2.75
-    private static let darkenTime = 2.95
+    private static let landDelay = 0.18
+    /// 帯が来る前の合図（端の光）を始める時刻と、帯が差し込み始める時刻
+    private static let redCueTime = 0.05
+    private static let redTime = 0.35
+    private static let blueCueTime = 0.75
+    private static let blueTime = 1.05
+    private static let vsTime = 1.55
+    private static let ruleTime = 1.8
+    private static let exitTime = 3.0
+    private static let darkenTime = 3.2
 
     // 配置（900 x 1300 の座標）
     private static let redBand: ClosedRange<CGFloat> = 300...560
@@ -103,8 +110,9 @@ struct MatchIntroView: View {
                 .opacity(Ease.clamp(t / 0.2) * (1 - out))
                 .position(space.point(450, 170))
 
+            edgeCue(space, t: t, band: Self.redBand, isPlayer1: true)
             side(space, t: t, isPlayer1: true, exit: exit)
-            edgeCue(space, t: t, band: Self.blueBand)
+            edgeCue(space, t: t, band: Self.blueBand, isPlayer1: false)
             side(space, t: t, isPlayer1: false, exit: exit)
 
             versus(space, t: t, out: out, exit: exit)
@@ -124,7 +132,7 @@ struct MatchIntroView: View {
         let band = isPlayer1 ? Self.redBand : Self.blueBand
         let fromLeft = isPlayer1
         let direction: CGFloat = fromLeft ? -1 : 1
-        let slideT = Ease.clamp((t - (isPlayer1 ? 0 : Self.blueTime)) / Self.slideLength)
+        let slideT = Ease.clamp((t - (isPlayer1 ? Self.redTime : Self.blueTime)) / Self.slideLength)
         let offset = direction * (950 * (1 - Ease.outCubic(slideT)) + 1000 * exit)
         let midY = (band.lowerBound + band.upperBound) / 2
         let label = isPlayer1 ? (cpu != nil ? "CPU" : "PLAYER 1") : "PLAYER 2"
@@ -184,10 +192,13 @@ struct MatchIntroView: View {
         let exit = Ease.inCubic(out)
 
         return ZStack(alignment: .topLeading) {
-            // 上の人（赤）のぶんは画面の中心で 180° 回す
-            ownSide(space, t: t, isPlayer1: true, exit: exit)
-                .rotationEffect(.degrees(180))
-            edgeCue(space, t: t, band: Self.ownBand)
+            // 上の人（赤）のぶんは画面の中心で 180° 回す。端の光はそれぞれの人から見て帯が入ってくる右の端
+            ZStack(alignment: .topLeading) {
+                edgeCue(space, t: t, band: Self.ownBand, isPlayer1: true, fromLeft: false)
+                ownSide(space, t: t, isPlayer1: true, exit: exit)
+            }
+            .rotationEffect(.degrees(180))
+            edgeCue(space, t: t, band: Self.ownBand, isPlayer1: false)
             ownSide(space, t: t, isPlayer1: false, exit: exit)
 
             sharedCenter(space, t: t, out: out, exit: exit)
@@ -197,10 +208,10 @@ struct MatchIntroView: View {
         .frame(width: space.container.width, height: space.container.height, alignment: .topLeading)
     }
 
-    /// 自分の帯。下の端に座る人から見た向きで、右から差し込む（赤は 0 秒、青は間をおいて blueTime）
+    /// 自分の帯。下の端に座る人から見た向きで、右から差し込む（赤は redTime、青は間をおいて blueTime）
     private func ownSide(_ space: BoardSpace, t: Double, isPlayer1: Bool, exit: Double) -> some View {
         let band = Self.ownBand
-        let slideT = Ease.clamp((t - (isPlayer1 ? 0 : Self.blueTime)) / Self.slideLength)
+        let slideT = Ease.clamp((t - (isPlayer1 ? Self.redTime : Self.blueTime)) / Self.slideLength)
         let offset = 950 * (1 - Ease.outCubic(slideT)) + 1000 * exit
         let midY = (band.lowerBound + band.upperBound) / 2
 
@@ -263,32 +274,38 @@ struct MatchIntroView: View {
 
     // MARK: - 揺れと光
 
-    /// 青の帯が来る前の合図：青の帯が差し込む画面の右の端に、青い光がちらつきながら強まり、帯が来ると消える
-    private func edgeCue(_ space: BoardSpace, t: Double, band: ClosedRange<CGFloat>) -> some View {
-        let rise = Ease.clamp((t - Self.cueTime) / (Self.blueTime - Self.cueTime))
-        let strength = rise * (1 - Ease.clamp((t - Self.blueTime) / 0.12)) * (0.7 + 0.3 * sin(t * 38))
+    /// 帯が来る前の合図：その帯が差し込む画面の端に、帯の色の光がちらつきながら強まり、帯が来ると消える。
+    /// fromLeft なら左の端（CPU 対戦の赤）、そうでなければ右の端
+    private func edgeCue(_ space: BoardSpace, t: Double, band: ClosedRange<CGFloat>, isPlayer1: Bool,
+                         fromLeft: Bool? = nil) -> some View {
+        let left = fromLeft ?? (isPlayer1 && !isTwoPlayer)
+        let cue = isPlayer1 ? Self.redCueTime : Self.blueCueTime
+        let arrive = isPlayer1 ? Self.redTime : Self.blueTime
+        let color = isPlayer1 ? Palette.redLight : Palette.blueLight
+        let rise = Ease.clamp((t - cue) / (arrive - cue))
+        let strength = rise * (1 - Ease.clamp((t - arrive) / 0.12)) * (0.7 + 0.3 * sin(t * 38))
         let height = band.upperBound - band.lowerBound
         let width: CGFloat = 248
 
-        return ZStack(alignment: .trailing) {
-            LinearGradient(colors: [Palette.blueLight.opacity(0), Palette.blueLight.opacity(0.85 * strength)],
-                           startPoint: .leading, endPoint: .trailing)
+        return ZStack(alignment: left ? .leading : .trailing) {
+            LinearGradient(colors: [color.opacity(0), color.opacity(0.85 * strength)],
+                           startPoint: left ? .trailing : .leading, endPoint: left ? .leading : .trailing)
             Color.white.opacity(0.9 * strength)
                 .frame(width: space.length(8), height: space.length(height - 40))
         }
         .frame(width: space.length(width), height: space.length(height))
-        .position(x: space.container.width - space.length(width / 2),
+        .position(x: left ? space.length(width / 2) : space.container.width - space.length(width / 2),
                   y: space.point(0, (band.lowerBound + band.upperBound) / 2).y)
         .frame(width: space.container.width, height: space.container.height, alignment: .topLeading)
     }
 
-    /// 帯が止まった瞬間に 0.15 秒だけ小さく、VS の直後 0.27 秒だけ大きく画面を揺らす（盤面座標）
+    /// 帯が止まって見える瞬間に 0.15 秒だけ小さく、VS の直後 0.27 秒だけ大きく画面を揺らす（盤面座標）
     private func shakeOffset(_ t: Double) -> CGSize {
         let amount: Double
         let vs = t - Self.vsTime
         if vs > 0 && vs < 0.27 {
             amount = (1 - vs / 0.27) * 12
-        } else if let land = [Self.slideLength, Self.blueTime + Self.slideLength].map({ t - $0 }).first(where: { $0 > 0 && $0 < 0.15 }) {
+        } else if let land = [Self.redTime, Self.blueTime].map({ t - $0 - Self.landDelay }).first(where: { $0 > 0 && $0 < 0.15 }) {
             amount = (1 - land / 0.15) * 6
         } else {
             return .zero
