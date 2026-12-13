@@ -8,6 +8,8 @@ final class GameController: ObservableObject {
         case goal(player1Scored: Bool)
         case suddenDeath
         case timeUp
+        /// 先取点の試合で、あと 1 点になった側（両方なら両方 true）
+        case matchPoint(red: Bool, blue: Bool)
     }
 
     /// GOAL! などの知らせ・スロー再生の表示に使う状態。毎フレーム変わるので、
@@ -65,6 +67,8 @@ final class GameController: ObservableObject {
     static let goalBannerDuration: Double = 1.1
     /// 延長戦の知らせを出しておく時間（試合は止めない）
     static let suddenDeathBannerDuration: Double = 1.8
+    /// MATCH POINT の知らせを出しておく時間（試合は止めない）
+    static let matchPointBannerDuration: Double = 1.5
     /// スロー再生するゴール直前の長さ（フレーム数。54 = 0.9 秒）
     static let replayFrameCount = 54
     /// スロー再生の遅さ（2.5 倍の時間をかけて再生）
@@ -97,6 +101,11 @@ final class GameController: ObservableObject {
 
     private(set) var replayFrames: [GameEngine.Snapshot] = []
     private var goalElapsed: Double = 0
+    /// いま「あと 1 点」の側（MATCH POINT は、新しくあと 1 点になった側が出たときだけ知らせる）
+    private var matchPointRed = false
+    private var matchPointBlue = false
+    /// デュース（あと 1 点同士）に入ったか。入ったら MATCH POINT はもう出さない
+    private var hasReachedDeuce = false
 
     private var goalSequenceDuration: Double {
         Self.goalBannerDuration
@@ -249,7 +258,27 @@ final class GameController: ObservableObject {
             BGMPlayer.shared.setDucked(false)
             phase = .playing
             engine.serve()
+            announceMatchPointIfNew()
         }
+    }
+
+    /// 先取点の試合で、新しく「あと 1 点」になった側が出たら MATCH POINT を知らせる（サーブと同時。試合は止めない）。
+    /// デュースありの試合で、あと 1 点同士（デュース）になったら、そこから先は知らせない（同点に戻るたびに出ると目障りなので）
+    private func announceMatchPointIfNew() {
+        let rules = engine.rules
+        guard let target = rules.targetScore, !hasReachedDeuce else { return }
+        if rules.deuce && score1 >= target - 1 && score2 >= target - 1 {
+            hasReachedDeuce = true
+            return
+        }
+        let red = rules.isDecided(score1: score1 + 1, score2: score2, inSuddenDeath: false)
+        let blue = rules.isDecided(score1: score1, score2: score2 + 1, inSuddenDeath: false)
+        let isNew = (red && !matchPointRed) || (blue && !matchPointBlue)
+        matchPointRed = red
+        matchPointBlue = blue
+        guard isNew else { return }
+        SoundPlayer.shared.play(.matchPoint)
+        show(.matchPoint(red: red, blue: blue), for: Self.matchPointBannerDuration)
     }
 
     // MARK: - 時間切れ

@@ -1,4 +1,4 @@
-"""ボタン音と WIN の音を合成して wav に書き出す（44.1 kHz / 16 bit / モノラル）。"""
+"""iOS 版で足した効果音を合成して wav に書き出す（44.1 kHz / 16 bit / モノラル）。"""
 import sys, wave
 import numpy as np
 
@@ -233,19 +233,42 @@ def tick():
     x = np.sin(2 * np.pi * 1760 * t) + 0.3 * np.sin(2 * np.pi * 3520 * t)
     return x * np.clip(t / 0.003, 0, 1) * np.clip((0.07 - t) / 0.01, 0, 1)
 
+# ---- 先取点で「あと 1 点」になった：MATCH POINT。電子音が「ウィーン↑」と上がって（220 Hz → 880 Hz）、
+#      警報の「ピピッ・ピピッ」と低い「ドン」。試合の山場らしい、張りつめた緊張感
+def matchpoint():
+    dur = 1.3; n = int(SR * dur)
+    x = np.zeros(n)
+    def put(start, sig, gain=1.0):
+        i = int(start * SR); x[i:i + len(sig)] += gain * sig[:n - i]
+    m = int(SR * 0.55); t = np.arange(m) / SR
+    f = 220 * (2 ** (2 * (t / 0.55) ** 1.6))
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    rise = (np.sin(ph) + 0.5 * np.sin(2 * ph) + 0.3 * np.sign(np.sin(ph))) * np.clip(t / 0.4, 0, 1)
+    put(0.0, lowpass(rise, 3000), 0.45)
+    for k, s in enumerate((0.58, 0.68, 0.9, 1.0)):                               # ピピッ・ピピッ（E6 と A6 を交互に）
+        b = int(SR * 0.07); tt = np.arange(b) / SR
+        f0 = 1318.5 if k % 2 == 0 else 1760.0
+        beep = (np.sign(np.sin(2 * np.pi * f0 * tt)) * 0.5 + np.sin(2 * np.pi * f0 * tt)) \
+            * np.clip(tt / 0.003, 0, 1) * np.clip((0.065 - tt) / 0.008, 0, 1)
+        put(s, lowpass(beep, 5000), 0.35)
+    put(0.55, kick(dur=0.25, f0=120, f1=40, tau=0.08), 0.8)
+    return x
+
 def fresh(fn):
     """音ごとに乱数を同じ種から始める（書き出す順番で音が変わらないように）"""
     global rng
     rng = np.random.default_rng(7)
     return fn()
 
-for out in sys.argv[1:]:
-    write(out + '/overtime_sound.wav', fresh(overtime), peak=0.8)
-    write(out + '/intro_sound.wav', fresh(intro), peak=0.8)
-    write(out + '/timeup_sound.wav', fresh(timeup), peak=0.35)
-    write(out + '/whoosh_sound.wav', fresh(whoosh), peak=0.5)
-    write(out + '/score_pop_sound.wav', fresh(score_pop), peak=0.25)
-    write(out + '/win_sound.wav', fresh(win), peak=0.85)
-    write(out + '/title_hit_sound.wav', fresh(title_hit), peak=0.8)
-    write(out + '/tick_sound.wav', fresh(tick), peak=0.3)
-    print('wrote', out)
+if __name__ == '__main__':
+    for out in sys.argv[1:]:
+        write(out + '/overtime_sound.wav', fresh(overtime), peak=0.8)
+        write(out + '/intro_sound.wav', fresh(intro), peak=0.8)
+        write(out + '/timeup_sound.wav', fresh(timeup), peak=0.35)
+        write(out + '/whoosh_sound.wav', fresh(whoosh), peak=0.5)
+        write(out + '/score_pop_sound.wav', fresh(score_pop), peak=0.25)
+        write(out + '/win_sound.wav', fresh(win), peak=0.85)
+        write(out + '/title_hit_sound.wav', fresh(title_hit), peak=0.8)
+        write(out + '/tick_sound.wav', fresh(tick), peak=0.3)
+        write(out + '/matchpoint_sound.wav', fresh(matchpoint), peak=0.55)
+        print('wrote', out)

@@ -24,6 +24,7 @@ final class SoundPlayer {
         case win = "win_sound"                      // 結果画面：WIN が飛び出す
         case resultScore = "score_pop_sound"        // 結果画面：得点が出る
         case tick = "tick_sound"                    // 時間制の残り 5 秒から 1 秒ごとの「ピッ」
+        case matchPoint = "matchpoint_sound"        // 先取点で「あと 1 点」になった（MATCH POINT）
     }
 
     private let voicesPerEffect = 4

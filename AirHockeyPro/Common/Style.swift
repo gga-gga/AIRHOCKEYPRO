@@ -3,9 +3,6 @@ import SwiftUI
 import UIKit
 
 enum AppFont {
-    /// Android 版 assets/fonts/Rakkas-Regular.ttf
-    static let rakkas = "Rakkas-Regular"
-
     /// 可変フォントの太さの軸 'wght'
     private static let weightAxis = 0x7767_6874
 

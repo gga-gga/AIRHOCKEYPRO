@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// GOAL!・延長戦（OVERTIME）・TIME UP の知らせと、ゴール後のスロー再生の表示。
+/// GOAL!・延長戦（OVERTIME）・TIME UP・MATCH POINT の知らせと、ゴール後のスロー再生の表示。
 /// カウントダウンと同じく経過時間だけから描くので、一時停止すると表示も止まる。
 ///
 /// 知らせは、盤面を横切る黒い帯が左右へ伸び、大きな文字が飛び込んでくる。
@@ -13,6 +13,11 @@ struct CalloutOverlay: View {
     /// 文字の向き（2 人対戦は得点と同じ横向き、CPU 対戦は 0）
     let rotation: Double
     let space: BoardSpace
+
+    /// 得点板の赤・青のカプセルの中心（盤面座標。MATCH POINT の輪をここから広げる）。
+    /// 得点板は x 64.5 の列の真ん中にあり、カプセルの中心は盤面の中心から上下に 155.5
+    private static let scoreColumnX: CGFloat = 64.5
+    private static let scorePillOffset: CGFloat = 155.5
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -48,6 +53,17 @@ struct CalloutOverlay: View {
         case .timeUp:
             Callout(title: "TIME UP", subtitle: nil,
                     accent: .white, flash: false, waveOrigin: Board.center,
+                    t: clock.elapsed, duration: clock.duration,
+                    rotation: rotation, space: space)
+        case .matchPoint(let red, let blue):
+            // 文字は MATCH POINT だけ。その側の色で、得点板の光っているカプセルから輪が広がる。両方なら黄色で真ん中から
+            let both = red && blue
+            Callout(title: "MATCH POINT", subtitle: nil,
+                    accent: both ? Callout.overtimeColor : (red ? Palette.redLight : Palette.blueLight),
+                    flash: false,
+                    waveOrigin: both ? Board.center
+                        : CGPoint(x: Self.scoreColumnX,
+                                  y: Board.center.y + (red ? -Self.scorePillOffset : Self.scorePillOffset)),
                     t: clock.elapsed, duration: clock.duration,
                     rotation: rotation, space: space)
         }

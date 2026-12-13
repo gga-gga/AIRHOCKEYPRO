@@ -8,12 +8,15 @@ import SwiftUI
 /// - 0.9 秒から：後ろを光るパックが飛び交う（帯の裏もくぐる。軌跡は跳ね返った壁の側の色）
 /// - 1.2 秒から：TAP TO START が点滅。1.3 秒から 2.6 秒ごとに光の筋がロゴを横切る
 /// - どこを押しても（登場の途中でも）、帯が飛び去りロゴがふくらんで消えて、初期画面へ
+/// - 左下の「VER 1.0 ⓘ」の札だけは別：押すと詳細・クレジット（InfoPanel）が開く。開いているあいだは始めない
 struct TitleView: View {
     let onStart: () -> Void
 
     @State private var startDate = Date()
     /// 押された時刻（startDate からの秒）。押されるまでは nil
     @State private var tapTime: Double?
+    /// 詳細・クレジットを開いているか
+    @State private var showsInfo = false
 
     private static let logoTime = 0.45
     private static let badgeTime = 0.62
@@ -61,6 +64,24 @@ struct TitleView: View {
         .accessibilityLabel("AIR HOCKEY PRO")
         .accessibilityHint("タップしてはじめる")
         .accessibilityAddTraits(.isButton)
+        // VER の札と詳細のパネルは、画面全体を押す判定の上に重ねる（読み上げでも別の部品として扱う）
+        .overlay {
+            GeometryReader { geo in
+                let space = BoardSpace(container: geo.size, design: Board.size)
+                ZStack(alignment: .topLeading) {
+                    VersionButton(space: space) { showsInfo = true }
+                        .opacity(tapTime == nil ? 1 : 0)
+                        .animation(.easeOut(duration: 0.2), value: tapTime == nil)
+                        .allowsHitTesting(tapTime == nil && !showsInfo)
+                        .position(space.point(VersionButton.center.x, VersionButton.center.y))
+                    if showsInfo {
+                        InfoPanel(space: space) { showsInfo = false }
+                    }
+                }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            }
+            .ignoresSafeArea()
+        }
         .onAppear {
             startDate = Date()
             let sound = SoundPlayer.shared
@@ -73,7 +94,7 @@ struct TitleView: View {
     }
 
     private func start() {
-        guard tapTime == nil else { return }
+        guard tapTime == nil, !showsInfo else { return }
         tapTime = Date().timeIntervalSince(startDate)
         SoundPlayer.shared.play(.button)
         SoundPlayer.shared.play(.whoosh)
@@ -101,13 +122,6 @@ struct TitleView: View {
             }
 
             prompt(space, t: t, out: out)
-
-            CenteredText(text: "VER \(Self.version)", font: AppFont.teko(size: space.length(26), weight: 500),
-                         color: Color(hex: 0x8A8A8A))
-                .fixedSize()
-                .frame(width: space.length(300), alignment: .trailing)
-                .opacity(0.5 * (1 - out))
-                .position(space.point(860 - 150, 1268))
         }
         .frame(width: space.container.width, height: space.container.height, alignment: .topLeading)
     }
@@ -210,10 +224,6 @@ struct TitleView: View {
     private func flash(_ t: Double, at start: Double, length: Double) -> Double {
         guard t >= start else { return 0 }
         return Ease.clamp(1 - (t - start) / length)
-    }
-
-    private static var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
     }
 }
 

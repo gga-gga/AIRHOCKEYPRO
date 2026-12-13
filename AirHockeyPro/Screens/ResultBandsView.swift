@@ -21,6 +21,8 @@ struct ResultBandsView: View {
     let onBack: () -> Void
 
     @State private var startDate = Date()
+    /// 動きがすべて止まったか（止まったら描くのをやめて電池を節約する）
+    @State private var isSettled = false
 
     private var player1Won: Bool { result.score1 > result.score2 }
     private var isCPUMatch: Bool { !result.isTwoPlayer }
@@ -31,6 +33,12 @@ struct ResultBandsView: View {
     static let scorePopTime = 0.45
     /// HOME が出る時刻
     private static let homeTime = 0.95
+    /// 紙吹雪・横切る光・HOME の波紋を止める時刻（紙吹雪は 0.6 秒で消える）
+    static let calmTime = 5.0
+    /// 描くのをやめる時刻（そのあとはこの時刻の 1 枚のまま）
+    private static let settleTime = 6.0
+    /// GAME SET の文字の大きさ（2 人対戦・CPU 対戦で同じ）
+    private static let gameSetSize: CGFloat = 84
 
     /// 帯の上下（盤面座標。下の人の向き）
     private static let band: ClosedRange<CGFloat> = 960...1220
@@ -54,9 +62,9 @@ struct ResultBandsView: View {
 
     var body: some View {
         ArenaScreen { space in
-            // 紙吹雪や光が動き続けるので、止めずに描き続ける
-            TimelineView(.animation) { timeline in
-                let t = timeline.date.timeIntervalSince(startDate)
+            // 紙吹雪や光は 5 秒まで動き、6 秒で止める
+            TimelineView(.animation(paused: isSettled)) { timeline in
+                let t = isSettled ? Self.settleTime : timeline.date.timeIntervalSince(startDate)
                 if isCPUMatch {
                     cpuContent(space, t: t)
                 } else {
@@ -64,7 +72,10 @@ struct ResultBandsView: View {
                 }
             }
         }
-        .onAppear { startDate = Date() }
+        .onAppear {
+            startDate = Date()
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleTime) { isSettled = true }
+        }
     }
 
     private func content(_ space: BoardSpace, t: Double) -> some View {
@@ -272,7 +283,8 @@ struct ResultBandsView: View {
         return ZStack(alignment: .topLeading) {
             // 下の人に向けたものと、上の人に向けた（逆さの）もの
             ForEach([false, true], id: \.self) { flipped in
-                CenteredText(text: "GAME SET", font: AppFont.teko(size: space.length(60), weight: 700), color: .white)
+                CenteredText(text: "GAME SET", font: AppFont.teko(size: space.length(Self.gameSetSize), weight: 700),
+                             color: .white)
                     .fixedSize()
                     .shadow(color: .black.opacity(0.6), radius: space.length(5))
                     .rotationEffect(.degrees(flipped ? 180 : 0))
@@ -298,9 +310,9 @@ struct ResultBandsView: View {
             }
 
             if homeT > 0 {
-                // 止まったら、ゆっくり波紋が広がる
+                // 止まったら、ゆっくり波紋が広がる（5 秒まで）
                 let pulseTime = t - 1.8
-                if pulseTime > 0 {
+                if pulseTime > 0 && t < Self.calmTime {
                     let p = pulseTime.truncatingRemainder(dividingBy: 1.6) / 1.6
                     let r = Self.homeDiameter / 2 + 6 + 30 * p
                     Circle().stroke(.white, lineWidth: space.length(4))
@@ -356,7 +368,10 @@ extension ResultBandsView {
         return ZStack(alignment: .topLeading) {
             Color.black.opacity(0.6)
 
-            ScreenTitle(text: "GAME SET", space: space)
+            CenteredText(text: "GAME SET", font: AppFont.teko(size: space.length(Self.gameSetSize), weight: 700),
+                         color: .white)
+                .fixedSize()
+                .shadow(color: .black.opacity(0.6), radius: space.length(6))
                 .opacity(titleT)
                 .offset(y: space.length(-14 * (1 - Ease.outCubic(titleT))))
                 .position(space.point(450, CPULayout.titleY))
@@ -485,8 +500,9 @@ extension ResultBandsView {
             }
 
             if homeT > 0 {
+                // 止まったら、ゆっくり波紋が広がる（5 秒まで）
                 let pulseTime = t - 1.8
-                if pulseTime > 0 {
+                if pulseTime > 0 && t < Self.calmTime {
                     let p = pulseTime.truncatingRemainder(dividingBy: 1.6) / 1.6
                     let r = CPULayout.homeDiameter / 2 + 6 + 30 * p
                     Circle().stroke(.white, lineWidth: space.length(4))
@@ -526,7 +542,8 @@ private struct WinnerBandEffects: View {
             let k = space.scale
 
             // 紙吹雪
-            let fade = Ease.clamp((t - 0.3) / 0.3)
+            // 5 秒から 0.6 秒で消える
+            let fade = Ease.clamp((t - 0.3) / 0.3) * (1 - Ease.clamp((t - ResultBandsView.calmTime) / 0.6))
             if cheer && fade > 0 {
                 let colors: [Color] = [.white, light, Color(hex: 0xFFD966)]
                 for i in 0..<Self.pieceCount {
@@ -546,7 +563,7 @@ private struct WinnerBandEffects: View {
             }
 
             // 1.2 秒からは 2.4 秒ごとに、斜めの光が帯を横切る
-            if cheer && t > 1.2 {
+            if cheer && t > 1.2 && t < ResultBandsView.calmTime {
                 let sweep = (t - 1.2).truncatingRemainder(dividingBy: 2.4) / 0.6
                 if sweep < 1 {
                     let x = -200 + 1300 * sweep
