@@ -3,9 +3,9 @@ import SwiftUI
 /// タイトル画面の詳細・クレジット。左下の VER の札を押すと開く。
 ///
 /// - 暗くなった上に、パネルが少し弾んで開く（見出しの赤と青の帯が左右から差し込み、行が順に出る）
-/// - バージョン、効果音のクレジット（OtoLogic・CC BY 4.0）、フォントのライセンス。
+/// - バージョン、効果音のクレジット（OtoLogic・CC BY 4.0、効果音ラボ）、フォントのライセンス。
 ///   見出しと CLOSE の間はスクロールできる（クレジットが増えて入りきらなくなったら、上下の端がぼけてスクロールする）
-/// - CLOSE かパネルの外を押すと閉じる。OtoLogic の URL は押すと Safari で開く
+/// - CLOSE かパネルの外を押すと閉じる。OtoLogic と効果音ラボの URL は押すと Safari で開く
 struct InfoPanel: View {
     let space: BoardSpace
     let onClose: () -> Void
@@ -53,6 +53,10 @@ struct InfoPanel: View {
                 Line(text: "ボタンの音：OtoLogic"),
                 Line(text: "https://otologic.jp（CC BY 4.0）", color: Color(hex: 0x6CCFF6),
                      link: URL(string: "https://otologic.jp")),
+                Line(text: "試合中の効果音の一部："),
+                Line(text: "効果音ラボ"),
+                Line(text: "https://soundeffect-lab.info", color: Color(hex: 0x6CCFF6),
+                     link: URL(string: "https://soundeffect-lab.info")),
                 Line(text: "そのほかの効果音・BGM："),
                 Line(text: "このアプリのために制作"),
             ]),

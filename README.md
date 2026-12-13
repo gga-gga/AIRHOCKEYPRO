@@ -48,7 +48,7 @@ Teko の文字）を対戦画面にそろえています。
 日本語の文字（名前・選択肢・説明）は Murecho（`Resources/Fonts/Murecho-Variable.ttf`。Google Fonts・SIL Open Font License）で表示します。
 同じ大きさだと Teko の英数字のほうが 3 割ほど小さく見えるので、英数字と混ざる文字（名前など）では日本語を
 Teko の 0.83 倍にし（`AppFont.japaneseScale`）、名前の文字そのものは少し大きくして、英数字と日本語の大きさをそろえています。
-効果音は Android 版の mp3 に加えて、iOS 版で次の音を足しています。
+効果音は Android 版の mp3（壁・マレット・カウント・GO・得点。効果音ラボ https://soundeffect-lab.info の素材で、商用無料・アプリへの組み込み可・クレジットは任意）に加えて、iOS 版で次の音を足しています。
 
 | ファイル | 鳴る場面 |
 |---|---|
@@ -63,7 +63,7 @@ Teko の 0.83 倍にし（`AppFont.japaneseScale`）、名前の文字そのも�
 | `tick_sound.wav` | 時間制の残り 5 秒から 1 秒ごとの「ピッ」 |
 | `matchpoint_sound.wav` | 先取点で「あと 1 点」になった（MATCH POINT）。電子音が「ウィーン↑」と上がって、警報の「ピピッ・ピピッ」と低い「ドン」 |
 
-wav の 9 つはプログラムで合成した音です（`Tools/make_sounds.py`。Python と numpy で `python Tools/make_sounds.py AirHockeyPro/Resources/Sounds` を実行すると作り直せます）。ボタンの音は OtoLogic（https://otologic.jp）の素材で、クリエイティブ・コモンズ 表示 4.0 のため、タイトル画面の左下「VER 1.0 ⓘ」から開く詳細・クレジット（`Screens/InfoPanel.swift`）に「ボタンの音：OtoLogic」と URL・ライセンスを出しています。
+wav の 9 つはプログラムで合成した音です（`Tools/make_sounds.py`。Python と numpy で `python Tools/make_sounds.py AirHockeyPro/Resources/Sounds` を実行すると作り直せます）。ボタンの音は OtoLogic（https://otologic.jp）の素材で、クリエイティブ・コモンズ 表示 4.0 のため、タイトル画面の左下「VER 1.0 ⓘ」から開く詳細・クレジット（`Screens/InfoPanel.swift`）に「ボタンの音：OtoLogic」と URL・ライセンスを出しています。効果音ラボもクレジットは任意ですが、同じ欄に「試合中の効果音の一部：効果音ラボ」と URL を出しています。
 BGM は iOS 版で追加しました（`Resources/Music`。すべて `Tools/make_bgm.py` で合成した曲で、つなぎ目なくくり返します）。
 
 | ファイル | 流れる場面 |
