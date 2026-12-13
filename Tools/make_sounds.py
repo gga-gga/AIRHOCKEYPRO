@@ -281,6 +281,63 @@ def matchpoint():
     put(0.55, kick(dur=0.25, f0=120, f1=40, tau=0.08), 0.8)
     return x
 
+# ---- HOME のルールのパネル：開く「シュポッ↑」と閉じる「ポスッ↓」
+#      ボタン音（短い「ポン」）と聞き分けられるよう、空気が抜けるような短い風の音に
+#      上がる（開く）・下がる（閉じる）音程をのせる。閉じる音は最後に小さく「トッ」と収まる
+def panel(opening):
+    dur = 0.24 if opening else 0.22; n = int(SR * dur); t = np.arange(n) / SR
+    k = np.clip(t / 0.11, 0, 1)
+    # 風の音：帯域が上へ（開く）・下へ（閉じる）動く
+    noise = rng.standard_normal(n)
+    sweep = (900 + 3600 * k) if opening else (4500 - 3600 * k)
+    air = (lowpass(noise, sweep) - lowpass(noise, sweep * 0.35)) * np.sin(np.pi * np.clip(t / 0.13, 0, 1)) ** 2
+    # 音程：開くは 523 → 1047 Hz（C5 → C6）、閉じるは 988 → 494 Hz（B5 → B4）に滑る
+    f = (523 * 2 ** k) if opening else (988 * 2 ** -k)
+    phase = 2 * np.pi * np.cumsum(f) / SR
+    body = (np.sin(phase) + 0.2 * np.sin(2 * phase)) * env(t, 0.008, 0.05 if opening else 0.04)
+    x = 0.5 * air + 0.6 * body
+    if opening:
+        # 開ききったところで軽い「ポッ」（1568 Hz = G6）
+        i = int(0.1 * SR); tt = t[:n - i]
+        x[i:] += 0.35 * tone(tt, 1568, harmonics=(1, .25)) * env(tt, 0.002, 0.03)
+    else:
+        # 閉じきったところで小さな「トッ」（低めの短い打撃）
+        i = int(0.11 * SR); tt = t[:n - i]
+        thud = np.sin(2 * np.pi * np.cumsum(220 * np.exp(-tt / 0.03) + 90) / SR) * env(tt, 0.001, 0.025)
+        x[i:] += 0.7 * thud
+    return x
+
+def panel_open():
+    return panel(True)
+
+def panel_close():
+    return panel(False)
+
+# ---- 対戦の中断：レコードが止まるように音程が「ヴゥン↓」と落ちて、最後に「カチッ」
+def pause_stop():
+    dur = 0.42; n = int(SR * dur); t = np.arange(n) / SR
+    k = np.clip(t / 0.32, 0, 1)
+    f = 660 * (0.25 ** (k ** 1.4))                       # 660 Hz → 165 Hz（止まりかけるほど速く落ちる）
+    phase = 2 * np.pi * np.cumsum(f) / SR
+    body = (np.sin(phase) + 0.5 * np.sin(2 * phase) + 0.25 * np.sin(3 * phase))
+    body = lowpass(body, 2500) * env(t, 0.004, 0.16) * (1 - k ** 3)
+    # 止まったところの「カチッ」
+    i = int(0.3 * SR); tt = t[:n - i]
+    click = rng.standard_normal(n - i)
+    click = (lowpass(click, 6000) - lowpass(click, 1500)) * env(tt, 0.0005, 0.008)
+    x = 0.8 * body
+    x[i:] += 0.6 * click
+    return x
+
+# ---- 中断画面を閉じた：明るい 2 音「ポポン↑」（G5 → D6）。このあと再開の 3・2・1
+def resume_go():
+    dur = 0.3; n = int(SR * dur); t = np.arange(n) / SR
+    x = np.zeros(n)
+    for s, f in [(0.0, 784.0), (0.075, 1174.7)]:
+        i = int(s * SR); tt = t[:n - i]
+        x[i:] += tone(tt, f, harmonics=(1, .35, .12)) * env(tt, 0.002, 0.07)
+    return x
+
 def fresh(fn):
     """音ごとに乱数を同じ種から始める（書き出す順番で音が変わらないように）"""
     global rng
@@ -298,4 +355,8 @@ if __name__ == '__main__':
         write(out + '/title_hit_sound.wav', fresh(title_hit), peak=0.8)
         write(out + '/tick_sound.wav', fresh(tick), peak=0.3)
         write(out + '/matchpoint_sound.wav', fresh(matchpoint), peak=0.55)
+        write(out + '/panel_open_sound.wav', fresh(panel_open), peak=0.45)
+        write(out + '/panel_close_sound.wav', fresh(panel_close), peak=0.45)
+        write(out + '/pause_sound.wav', fresh(pause_stop), peak=0.5)
+        write(out + '/resume_sound.wav', fresh(resume_go), peak=0.35)
         print('wrote', out)

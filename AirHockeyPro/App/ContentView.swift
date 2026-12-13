@@ -96,7 +96,12 @@ struct ContentView: View {
                         HistoryStore.add(result)
                         screen = .result(result)
                     },
-                    onExit: { screen = .menu }
+                    // やめたら帯で HOME へ。やり直すときは対戦カードからもう一度（どちらも結果は記録しない）
+                    onExit: { switchWithCurtain(to: .menu) },
+                    onRetry: {
+                        BGMPlayer.shared.stop(fade: 0.3)
+                        screen = .intro(player1: p1, player2: p2, cpu: cpu, rules: rules)
+                    }
                 )
 
             case let .result(result):

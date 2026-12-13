@@ -527,29 +527,114 @@ struct SevenSegmentShape: Shape {
     }
 }
 
-// MARK: - 中断ボタン（白い丸に黒い縁と一時停止マーク）
+// MARK: - 中断ボタン（白い丸に黒い縁と一時停止マーク。内側の輪は自分のチームの色）
 
+/// 中断ボタン。0.4 秒長押しすると中断する（押している間、まわりの輪が自分の色で満ちていく）。
+/// 手が当たっただけ・とっさの中断を防ぐため、すぐ離したら「長押しで中断」と出すだけ。
+/// 予約中（パックが自分のゴールへ向かっている間に押した）は輪が脈打ち、横に「中断を予約中」と出す。
+/// 押せない間（試合が終わったあと・中断中）は薄くする。横の文字は持ち主から読める向き（上の人のボタンは呼ぶ側で 180° 回す）
 struct PauseCircleButton: View {
     let space: BoardSpace
+    /// 持ち主のチームの色
+    let color: Color
+    var isEnabled = true
+    var isReserved = false
     let action: () -> Void
 
     static let diameter: CGFloat = 112
+    /// 中断するまで押し続ける長さ
+    static let holdDuration = 0.4
+
+    @State private var isHolding = false
+    @State private var fill: CGFloat = 0
+    @State private var didFire = false
+    /// 「長押しで中断」を出した時刻
+    @State private var hintAt: Date?
 
     var body: some View {
-        Button(action: action) {
-            ZStack {
-                Circle().fill(.black)
-                Circle().fill(.white).padding(space.length(10))
-                HStack(spacing: space.length(9)) {
-                    Capsule().fill(.black).frame(width: space.length(10), height: space.length(40))
-                    Capsule().fill(.black).frame(width: space.length(10), height: space.length(40))
+        let d = space.length(Self.diameter)
+        ZStack {
+            Circle().fill(.black)
+            Circle().fill(.white).padding(space.length(10))
+            // 自分の色の細い輪
+            Circle().strokeBorder(color, lineWidth: space.length(6)).padding(space.length(10))
+            HStack(spacing: space.length(9)) {
+                Capsule().fill(.black).frame(width: space.length(10), height: space.length(40))
+                Capsule().fill(.black).frame(width: space.length(10), height: space.length(40))
+            }
+            // 長押しの進み具合
+            Circle()
+                .trim(from: 0, to: fill)
+                .stroke(color, style: StrokeStyle(lineWidth: space.length(10), lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .padding(space.length(5))
+        }
+        .frame(width: d, height: d)
+        .overlay { if isReserved { reservedPulse(d) } }
+        .overlay(alignment: .leading) { sideLabel(d) }
+        .scaleEffect(isHolding ? PressFeedback.pressedScale : 1)
+        .animation(.easeOut(duration: 0.08), value: isHolding)
+        .opacity(isEnabled ? 1 : 0.35)
+        .contentShape(Circle())
+        .onLongPressGesture(minimumDuration: Self.holdDuration, maximumDistance: space.length(60)) {
+            didFire = true
+            action()
+        } onPressingChanged: { pressing in
+            isHolding = pressing
+            if pressing {
+                didFire = false
+                withAnimation(.linear(duration: Self.holdDuration)) { fill = 1 }
+            } else {
+                if !didFire {
+                    // 1.2 秒だけ出す（消えたら止めて、TimelineView を回し続けない）
+                    let shownAt = Date.now
+                    hintAt = shownAt
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) {
+                        if hintAt == shownAt { hintAt = nil }
+                    }
                 }
+                withAnimation(.easeOut(duration: 0.15)) { fill = 0 }
             }
         }
-        .buttonStyle(PressScaleButtonStyle())
-        .frame(width: space.length(Self.diameter), height: space.length(Self.diameter))
-        .contentShape(Circle())
-        .accessibilityLabel("一時停止")
+        .allowsHitTesting(isEnabled)
+        .accessibilityElement()
+        .accessibilityLabel(isReserved ? "中断を予約中" : "一時停止")
+        .accessibilityHint("長押しで中断")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { action() }
+    }
+
+    /// 予約中：外側で自分の色の輪が脈打つ
+    private func reservedPulse(_ d: CGFloat) -> some View {
+        TimelineView(.animation) { context in
+            let k = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9
+            Circle()
+                .stroke(color, lineWidth: space.length(6 * (1 - k) + 1))
+                .frame(width: d * (1 + 0.45 * k), height: d * (1 + 0.45 * k))
+                .opacity(1 - k)
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// ボタンの右（盤面の内側）に出す短い文字：予約中はずっと、すぐ離したときは 1.2 秒だけ
+    @ViewBuilder
+    private func sideLabel(_ d: CGFloat) -> some View {
+        TimelineView(.animation(paused: hintAt == nil && !isReserved)) { context in
+            let hintAge = hintAt.map { context.date.timeIntervalSince($0) } ?? .infinity
+            let text = isReserved ? "中断を予約中" : "長押しで中断"
+            let alpha = isReserved ? 1 : (hintAge < 1.2 ? Ease.clamp((1.2 - hintAge) / 0.25) : 0)
+            Text(text)
+                .font(Font(AppFont.japanese(size: space.length(22)) as CTFont))
+                .foregroundStyle(.white)
+                .fixedSize()
+                .padding(.horizontal, space.length(16))
+                .padding(.vertical, space.length(8))
+                .background(Capsule().fill(.black.opacity(0.75)))
+                .overlay(Capsule().strokeBorder(color, lineWidth: space.length(isReserved ? 3 : 0)))
+                .opacity(alpha)
+                .offset(x: d + space.length(10))
+        }
+        .allowsHitTesting(false)
     }
 }
 

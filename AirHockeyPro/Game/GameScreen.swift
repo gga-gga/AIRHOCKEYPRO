@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 対戦画面（Android 版 GameActivity + ポーズダイアログ）。
+/// 対戦画面（Android 版 GameActivity。中断画面は iOS 版で作り直した PauseOverlay）。
 /// 地は PlayBackground、台は GameTableView がコードで描き、その上にマレットとパック（GameView）、
 /// さらに得点・名前・中断ボタンを重ねる。
 /// iPad を机に置いて向かい合って遊ぶ前提で、プレイヤー1（赤・上）の名前は上下反転。
@@ -11,20 +11,25 @@ struct GameScreen: View {
     let cpu: CPUDifficulty?
     let rules: MatchRules
     let onFinish: (MatchResult) -> Void
+    /// 中断画面の HOME（試合をやめる。結果は記録しない）
     let onExit: () -> Void
+    /// 中断画面の RETRY（同じ顔ぶれ・ルールで最初から。結果は記録しない）
+    let onRetry: () -> Void
 
     @StateObject private var controller: GameController
     /// 対戦カードの最後に VS が迫ってきて白く埋まった画面から、白がほどけて盤面を出す（1 → 0）
     @State private var cover: Double = 1
 
     init(player1: String, player2: String, cpu: CPUDifficulty?, rules: MatchRules,
-         onFinish: @escaping (MatchResult) -> Void, onExit: @escaping () -> Void) {
+         onFinish: @escaping (MatchResult) -> Void, onExit: @escaping () -> Void,
+         onRetry: @escaping () -> Void) {
         self.player1 = player1
         self.player2 = player2
         self.cpu = cpu
         self.rules = rules
         self.onFinish = onFinish
         self.onExit = onExit
+        self.onRetry = onRetry
         _controller = StateObject(wrappedValue: GameController(cpu: cpu, rules: rules))
     }
 
@@ -98,24 +103,26 @@ struct GameScreen: View {
                 CalloutOverlay(clock: controller.callout, player1: player1, player2: player2,
                                rotation: overlayRotation, space: space)
 
-                // 中断ボタン（右上が上側、左下が下側のプレイヤー用）。CPU 対戦では CPU 側（上）は出さない
+                // 中断から再開するときの 3・2・1（パックは止めたまま）
+                ResumeOverlay(clock: controller.resumeClock, rotation: overlayRotation, space: space)
+
+                // 中断ボタン（右上が上側、左下が下側のプレイヤー用。長押しで中断）。CPU 対戦では CPU 側（上）は出さない。
+                // 上の人のボタンは、横に出す文字が上の人から読めるよう 180° 回す
+                let canPress = !controller.isPaused && !controller.isMatchOver
                 if !isCPUMatch {
-                    PauseCircleButton(space: space) { controller.pause() }
+                    PauseCircleButton(space: space, color: Palette.redDark, isEnabled: canPress,
+                                      isReserved: controller.reservedTop) { controller.requestPause(by: .top) }
+                        .rotationEffect(.degrees(180))
                         .position(space.point(PauseButtonPosition.top))
-                        .disabled(controller.isPaused)
                 }
-                PauseCircleButton(space: space) { controller.pause() }
+                PauseCircleButton(space: space, color: Palette.blueDark, isEnabled: canPress,
+                                  isReserved: controller.reservedBottom) { controller.requestPause(by: .bottom) }
                     .position(space.point(PauseButtonPosition.bottom))
-                    .disabled(controller.isPaused)
 
                 if controller.isPaused {
-                    Color.black.opacity(0.45)
-                        .frame(width: geo.size.width, height: geo.size.height)
-                    PauseMenu(space: space,
-                              onResume: { controller.resume() },
-                              onExit: onExit)
-                        .rotationEffect(.degrees(overlayRotation))
-                        .position(space.containerCenter)
+                    PauseOverlay(controller: controller, player1: player1, player2: player2,
+                                 isCPUMatch: isCPUMatch, rules: rules, space: space,
+                                 onRetry: onRetry, onExit: onExit)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
@@ -138,39 +145,5 @@ struct GameScreen: View {
                 controller.pause()
             }
         }
-    }
-}
-
-private struct PauseMenu: View {
-    let space: BoardSpace
-    let onResume: () -> Void
-    let onExit: () -> Void
-
-    var body: some View {
-        VStack(spacing: space.length(20)) {
-            Text("MENU")
-                .font(.system(size: space.length(50), weight: .bold).width(.condensed))
-                .foregroundStyle(.white)
-
-            Button("Resume", action: onResume)
-                .buttonStyle(BlackButtonStyle(fontSize: space.length(28),
-                                              cornerRadius: space.length(12),
-                                              fill: Palette.blueDark))
-                .frame(width: space.length(220), height: space.length(64))
-
-            Button("Exit", action: onExit)
-                .buttonStyle(BlackButtonStyle(fontSize: space.length(28),
-                                              cornerRadius: space.length(12),
-                                              fill: Palette.redDark))
-                .frame(width: space.length(220), height: space.length(64))
-        }
-        .padding(space.length(30))
-        .frame(width: space.length(320), height: space.length(330))
-        .background(
-            RoundedRectangle(cornerRadius: space.length(40))
-                .fill(Palette.frame)
-                .overlay(RoundedRectangle(cornerRadius: space.length(40))
-                    .stroke(.black, lineWidth: space.length(9)))
-        )
     }
 }

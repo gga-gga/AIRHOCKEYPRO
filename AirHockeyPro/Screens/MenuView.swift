@@ -7,7 +7,8 @@ import SwiftUI
 ///   帯は画面の端まであるので名前の欄を広く取れ、長い名前は 2 行に折り返す。
 ///   赤がプレイヤー1（CPU 対戦では CPU の強さを選ぶ）、青がプレイヤー2。
 ///   名前の欄を上に置くので、入力中もキーボードに隠れない
-/// - その下に設定の段：左で 2 人対戦 / CPU 対戦、右でルール（押すとパネルが上向きに開く）
+/// - その下に設定の段：左で 2 人対戦 / CPU 対戦、右でルール（押すとパネルが上向きに開く。
+///   ルールを選んでも開いたままで、ルールの側をもう一度押すか、パネルの外を押すと閉じる）
 /// - いちばん下に START
 struct MenuView: View {
     /// (プレイヤー1の名前, プレイヤー2の名前, CPU の強さ（2 人対戦なら nil）, ルール)
@@ -81,7 +82,12 @@ struct MenuView: View {
             SettingsPanel(isCPUMode: $isCPUMode, rules: rules, isRuleMenuOpen: isRuleMenuOpen, space: space,
                           onModeChange: { focusedField = nil }) {
                 focusedField = nil
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { isRuleMenuOpen.toggle() }
+                if isRuleMenuOpen {
+                    closeRuleMenu()
+                } else {
+                    SoundPlayer.shared.play(.panelOpen)
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { isRuleMenuOpen = true }
+                }
             }
             .position(space.point(450, settingsY))
 
@@ -213,7 +219,7 @@ struct MenuView: View {
                 .onTapGesture { closeRuleMenu() }
                 .transition(.opacity)
 
-            RuleMenu(length: length, deuce: $isDeuce, space: space, onSelect: closeRuleMenu)
+            RuleMenu(length: length, deuce: $isDeuce, space: space)
                 // 設定の段のすぐ上に、上へ開く
                 .position(space.point(450, settingsTop - Self.menuGap - RuleMenu.size.height / 2))
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom))
@@ -226,6 +232,8 @@ struct MenuView: View {
     private static let dimOpacity: Double = 0.65
 
     private func closeRuleMenu() {
+        guard isRuleMenuOpen else { return }
+        SoundPlayer.shared.play(.panelClose)
         withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { isRuleMenuOpen = false }
     }
 

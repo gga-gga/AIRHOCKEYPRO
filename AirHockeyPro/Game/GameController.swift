@@ -36,6 +36,16 @@ final class GameController: ObservableObject {
         @Published fileprivate(set) var elapsed: Double? = 0
     }
 
+    /// 中断から再開するときの 3・2・1 の経過秒数（数えている間だけ値が入る）。毎フレーム変わるので表示用に分けている
+    final class ResumeClock: ObservableObject {
+        @Published fileprivate(set) var elapsed: Double?
+        /// 止めたときのパックの位置（光らせて目に入れる）
+        fileprivate(set) var puck: CGPoint = Board.center
+    }
+
+    /// 上（赤・プレイヤー1）と下（青・プレイヤー2）
+    enum Side { case top, bottom }
+
     private enum Phase {
         case ready
         case countdown  // 試合開始のカウントダウン中（マレットだけ動かせる）
@@ -47,6 +57,14 @@ final class GameController: ObservableObject {
     @Published private(set) var score1 = 0
     @Published private(set) var score2 = 0
     @Published private(set) var isPaused = false
+    /// 中断した側（アプリが裏に回って止まったときは nil）
+    @Published private(set) var pausedBy: Side?
+    /// 中断を予約している側（パックが自分の陣地で自分のゴールへ向かっている間に押した）
+    @Published private(set) var reservedTop = false
+    @Published private(set) var reservedBottom = false
+    /// 試合が終わった（中断ボタンを薄くする）
+    @Published private(set) var isMatchOver = false
+    let resumeClock = ResumeClock()
     /// 時間制の残り秒数。先取点の試合なら nil
     @Published private(set) var remainingSeconds: Int?
     @Published private(set) var isSuddenDeath = false
@@ -108,6 +126,14 @@ final class GameController: ObservableObject {
     /// GO! からパックを送り出すまでの間（GO! の文字が消えきってから動かす）
     static let launchDelay: Double = 0.8
 
+    // MARK: 中断からの再開
+
+    /// 再開の 3・2・1（1 つ 0.5 秒）。最初の数字の前に少し間を置く（再開の音と重ならないように）
+    static let resumeNumbers = [3, 2, 1]
+    static let resumeStep: Double = 0.5
+    static let resumeLeadIn: Double = 0.25
+    static var resumeLength: Double { Double(resumeNumbers.count) * resumeStep }
+
     /// 時間制で「ピッ」と鳴らし始める残り秒数
     static let tickFrom = 5
     /// 時間制で BGM に緊張の層を重ねる残り秒数
@@ -136,6 +162,8 @@ final class GameController: ObservableObject {
     var isRunning: Bool { (phase == .playing || phase == .countdown) && !isPaused }
     var isInCountdown: Bool { phase == .countdown }
     var isInGoalSequence: Bool { phase == .goal }
+    /// 中断から再開する 3・2・1 を数えている（パックと時計は止まったまま、マレットだけ動かせる）
+    var isResuming: Bool { resumeClock.elapsed != nil }
 
     init(cpu: CPUDifficulty? = nil, rules: MatchRules = MatchRules()) {
         engine = GameEngine(cpu: cpu, rules: rules)
@@ -208,18 +236,108 @@ final class GameController: ObservableObject {
     }
 
     func step() {
-        engine.step()
+        engine.step(puckFrozen: isResuming)
+        if !isResuming {
+            pauseIfReservationIsSafe()
+        }
     }
 
-    func pause() {
-        guard phase != .finished else { return }
+    // MARK: - 中断
+
+    /// 中断できるか（試合が始まる前・終わったあと・中断中は押せない）。
+    /// 試合開始のカウントダウン中・ゴールの演出中はパックが止まっているので、すぐ止める
+    var canPause: Bool { phase != .ready && phase != .finished && !isPaused }
+
+    func isReserved(_ side: Side) -> Bool { side == .top ? reservedTop : reservedBottom }
+
+    /// 中断ボタンを長押しした。2 人対戦では、パックが自分の陣地にあって自分のゴールへ向かっている間は、
+    /// その場では止めずに予約する（相手がいるので、危ない場面で止めて守りを立て直すことはできない）。
+    /// 予約中にもう一度長押しすると取り消す。CPU 対戦はいつでもその場で止める
+    func requestPause(by side: Side) {
+        guard canPause else { return }
+        if isReserved(side) {
+            setReserved(side, false)
+            SoundPlayer.shared.play(.button)
+            return
+        }
+        if !engine.isCPUMatch && phase == .playing && !isResuming && isPuckThreatening(side) {
+            setReserved(side, true)
+            SoundPlayer.shared.play(.button)
+            return
+        }
+        pause(by: side)
+    }
+
+    /// その場で止める（side が nil なら、アプリが裏に回ったとき）
+    func pause(by side: Side? = nil) {
+        guard canPause else { return }
         isPaused = true
-        BGMPlayer.shared.setPausedByGame(true)
+        pausedBy = side
+        reservedTop = false
+        reservedBottom = false
+        // 再開の 3・2・1 の途中で止めたら、次の再開で数え直す
+        resumeClock.elapsed = nil
+        if side != nil {
+            SoundPlayer.shared.play(.pause)
+        }
+        BGMPlayer.shared.setDucked(true)   // 曲は止めず、小さくする
     }
 
+    /// 中断画面を閉じた。試合中なら、パックを止めたまま 3・2・1 を数えてから動かす（その間にマレットを置き直せる。
+    /// 2 人とも同じだけ時間があるので、止めた人だけが得をしない）。
+    /// 試合開始のカウントダウン中・ゴールの演出中は、そのまま続きから
     func resume() {
+        guard isPaused else { return }
         isPaused = false
-        BGMPlayer.shared.setPausedByGame(false)
+        pausedBy = nil
+        SoundPlayer.shared.play(.resume)
+        if phase == .playing {
+            resumeClock.puck = engine.snapshot.puck
+            resumeClock.elapsed = -Self.resumeLeadIn
+        } else {
+            BGMPlayer.shared.setDucked(phase == .goal)
+        }
+    }
+
+    /// 再開の 3・2・1 を数えている間に GameView から毎フレーム呼ぶ（中断中は呼ばない）
+    func advanceResume(by dt: Double) {
+        guard let before = resumeClock.elapsed else { return }
+        let now = before + dt
+        let count = Self.resumeNumbers.count
+        let stepBefore = Int(floor(before / Self.resumeStep))
+        let stepNow = Int(floor(now / Self.resumeStep))
+        if stepNow > stepBefore && stepNow >= 0 && stepNow < count {
+            SoundPlayer.shared.play(.countdown)
+        }
+        if now >= Self.resumeLength {
+            resumeClock.elapsed = nil
+            SoundPlayer.shared.play(.go)
+            BGMPlayer.shared.setDucked(false)
+        } else {
+            resumeClock.elapsed = now
+        }
+    }
+
+    /// パックが side の陣地にあって、side のゴールへ向かっているか
+    private func isPuckThreatening(_ side: Side) -> Bool {
+        let p = engine.snapshot.puck, v = engine.puckVelocity
+        switch side {
+        case .top: return p.y < Board.midY && v.dy < 0
+        case .bottom: return p.y > Board.midY && v.dy > 0
+        }
+    }
+
+    private func setReserved(_ side: Side, _ on: Bool) {
+        if side == .top { reservedTop = on } else { reservedBottom = on }
+    }
+
+    /// 予約した側のピンチが去った（打ち返した・相手の陣地に入った）瞬間に止める
+    private func pauseIfReservationIsSafe() {
+        guard phase == .playing else { return }
+        for side in [Side.top, .bottom] where isReserved(side) && !isPuckThreatening(side) {
+            pause(by: side)
+            return
+        }
     }
 
     // MARK: - ゴール
@@ -234,6 +352,10 @@ final class GameController: ObservableObject {
         goalElapsed = 0
         phase = .goal
         shake(0.6)
+        // 中断を予約していたら、試合が止まったこの瞬間に止める
+        if reservedTop || reservedBottom {
+            pause(by: reservedBottom ? .bottom : .top)
+        }
     }
 
     /// ゴール演出中に GameView から毎フレーム呼ぶ（一時停止中は呼ばない）
@@ -352,6 +474,10 @@ final class GameController: ObservableObject {
 
     private func finish(after delay: Double) {
         phase = .finished
+        isMatchOver = true
+        reservedTop = false
+        reservedBottom = false
+        resumeClock.elapsed = nil
         BGMPlayer.shared.stop(fade: 0.4)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
@@ -359,12 +485,12 @@ final class GameController: ObservableObject {
         }
     }
 
-    /// マレットの大きさで打球音を変える：最小・最大・それ以外
     /// 衝突の強さ 0〜1。打ち返した速さは大きいマレットで 10、小さいマレットで 25
     static func impactStrength(_ speed: CGFloat) -> CGFloat {
         min(max((speed - 8 * Board.unit) / (17 * Board.unit), 0), 1)
     }
 
+    /// マレットの大きさで打球音を変える：最小・最大・それ以外
     static func hitSound(malletRadius r: CGFloat) -> SoundPlayer.Effect {
         // ピンチの端で止めた大きさを「最小」「最大」とみなす（小数の誤差ぶんの余裕）
         let tolerance = 0.5 * Board.unit

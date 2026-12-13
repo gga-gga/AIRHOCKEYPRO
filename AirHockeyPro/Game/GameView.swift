@@ -125,6 +125,9 @@ final class GameView: UIView {
         if controller.isInCountdown {
             controller.advanceCountdown(by: dt)
         }
+        if controller.isResuming {
+            controller.advanceResume(by: dt)
+        }
 
         accumulator += dt
         while accumulator >= GameEngine.timeStep {

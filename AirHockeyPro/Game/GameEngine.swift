@@ -78,6 +78,9 @@ final class GameEngine {
     private var lastHitTop: Bool?
 
     /// 今の盤面
+    /// パックの速度（中断の予約で「自分のゴールへ向かっているか」を見る）
+    var puckVelocity: CGVector { isPuckMoving ? velocity : .zero }
+
     var snapshot: Snapshot {
         Snapshot(puck: puck, red: red, blue: blue, lastHitTop: lastHitTop)
     }
@@ -202,7 +205,8 @@ final class GameEngine {
 
     // MARK: - 更新
 
-    func step() {
+    /// 1 フレーム進める。puckFrozen なら（中断からの再開を待つ間）マレットだけ動かし、パックと時計は止めておく
+    func step(puckFrozen: Bool = false) {
         guard !isOver else { return }
 
         if cpu != nil {
@@ -214,6 +218,13 @@ final class GameEngine {
         }
         updateMallet(&blue, control: &player2,
                      minY: Board.midY + Board.inactiveZone, maxY: Board.wallBottom)
+
+        if puckFrozen {
+            // 止まっているパックにマレットを重ねて置き、再開の瞬間に好きな向きへ打ち出すことはできない
+            pushOffPuck(&red, fallbackDY: -1, minY: Board.wallTop, maxY: Board.midY - Board.inactiveZone)
+            pushOffPuck(&blue, fallbackDY: 1, minY: Board.midY + Board.inactiveZone, maxY: Board.wallBottom)
+            return
+        }
 
         guard isPuckMoving else { return }
         if advanceClock() { return }
@@ -267,6 +278,18 @@ final class GameEngine {
         redWasTouching = redTouching
         blueWasTouching = blueTouching
         record()
+    }
+
+    /// マレットが止まっているパックに重なっていたら、触れるだけの位置まで離す（自分の陣地と壁の内側に収める）
+    private func pushOffPuck(_ m: inout Mallet, fallbackDY: CGFloat, minY: CGFloat, maxY: CGFloat) {
+        let dx = m.position.x - puck.x, dy = m.position.y - puck.y
+        let d = hypot(dx, dy)
+        let minDist = m.radius + Self.puckRadius
+        guard d < minDist else { return }
+        let ux = d > 0 ? dx / d : 0, uy = d > 0 ? dy / d : fallbackDY
+        let r = m.radius
+        m.position.x = clamp(puck.x + ux * minDist, Board.wallLeft + r, Board.wallRight - r)
+        m.position.y = clamp(puck.y + uy * minDist, minY + r, maxY - r)
     }
 
     /// 時間制の時計を 1 フレーム進める。時間切れで試合が終わったら true

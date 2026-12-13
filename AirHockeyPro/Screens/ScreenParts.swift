@@ -419,10 +419,13 @@ struct CircleIconButton: View {
 /// アプリのボタンの押した反応（PressFeedback）とボタン音。ほとんどのボタンはこれを使う
 struct PressScaleButtonStyle: ButtonStyle {
     var pressedScale: CGFloat = PressFeedback.pressedScale
+    /// false なら押したときのボタン音を鳴らさない（押したあとに別の音を鳴らすボタン用）
+    var playsSound = true
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .modifier(PressFeedback(isPressed: configuration.isPressed, pressedScale: pressedScale))
+            .modifier(PressFeedback(isPressed: configuration.isPressed, pressedScale: pressedScale,
+                                    playsSound: playsSound))
     }
 }
 
@@ -432,6 +435,7 @@ struct PressScaleButtonStyle: ButtonStyle {
 struct PressFeedback: ViewModifier {
     let isPressed: Bool
     var pressedScale: CGFloat = Self.pressedScale
+    var playsSound = true
 
     static let pressedScale: CGFloat = 0.92
     /// 離したときの弾みの大きさと、白く光る強さ
@@ -466,7 +470,7 @@ struct PressFeedback: ViewModifier {
             .onChange(of: isPressed) { _, pressed in
                 if !pressed { releases += 1 }
             }
-            .pressSound(isPressed)
+            .pressSound(playsSound && isPressed)
     }
 }
 

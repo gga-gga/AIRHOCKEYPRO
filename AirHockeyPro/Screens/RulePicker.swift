@@ -119,7 +119,8 @@ struct SettingsPanel: View {
             }
             .frame(width: space.length(width), height: space.length(height))
         }
-        .buttonStyle(PressScaleButtonStyle())
+        // ボタン音の代わりに、パネルを開く・閉じる音を鳴らす（MenuView）
+        .buttonStyle(PressScaleButtonStyle(playsSound: false))
         .position(at(Self.ruleLeft + width / 2, 18 + height / 2))
         .accessibilityLabel("ルール：\(summary)")
         .accessibilityHint("押すとルールを選べます")
@@ -197,8 +198,6 @@ struct RuleMenu: View {
     @Binding var length: MatchLength
     @Binding var deuce: Bool
     let space: BoardSpace
-    /// 長さを選んだら閉じる
-    let onSelect: () -> Void
 
     static let size = CGSize(width: 820, height: 410)
 
@@ -263,7 +262,6 @@ struct RuleMenu: View {
             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                 length = option
             }
-            onSelect()
         } label: {
             ZStack {
                 RoundedRectangle(cornerRadius: space.length(26)).fill(selected ? Color.white : .black)

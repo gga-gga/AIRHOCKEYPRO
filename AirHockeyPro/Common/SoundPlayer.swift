@@ -32,6 +32,10 @@ final class SoundPlayer {
         case resultScore = "score_pop_sound"        // 結果画面：得点が出る
         case tick = "tick_sound"                    // 時間制の残り 5 秒から 1 秒ごとの「ピッ」
         case matchPoint = "matchpoint_sound"        // 先取点で「あと 1 点」になった（MATCH POINT）
+        case panelOpen = "panel_open_sound"         // HOME：ルールのパネルを開いた
+        case panelClose = "panel_close_sound"       // HOME：ルールのパネルを閉じた
+        case pause = "pause_sound"                  // 対戦中：中断した（中断画面が出る）
+        case resume = "resume_sound"                // 対戦中：中断画面を閉じた（このあと再開の 3・2・1）
     }
 
     /// 同じ形式の音で同時に鳴らせる数
