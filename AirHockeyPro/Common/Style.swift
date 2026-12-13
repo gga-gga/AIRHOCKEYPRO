@@ -193,9 +193,8 @@ struct BlackButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(RoundedRectangle(cornerRadius: cornerRadius).fill(fill))
             .shadow(color: .black.opacity(0.35), radius: 3, x: 2, y: 2)
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .pressSound(configuration.isPressed)
+            // 横長のボタンなので縮みは控えめに
+            .modifier(PressFeedback(isPressed: configuration.isPressed, pressedScale: 0.96))
     }
 }
 

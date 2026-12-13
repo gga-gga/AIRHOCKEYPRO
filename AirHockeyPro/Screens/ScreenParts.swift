@@ -413,13 +413,57 @@ struct CircleIconButton: View {
     }
 }
 
+/// アプリのボタンの押した反応（PressFeedback）とボタン音。ほとんどのボタンはこれを使う
 struct PressScaleButtonStyle: ButtonStyle {
+    var pressedScale: CGFloat = PressFeedback.pressedScale
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .pressSound(configuration.isPressed)
+            .modifier(PressFeedback(isPressed: configuration.isPressed, pressedScale: pressedScale))
+    }
+}
+
+/// ボタンを押したと分かる反応（iOS 版で追加）：押している間は少し縮んで暗くなり、
+/// 離した瞬間に少し大きく弾んで白く光り、元の大きさに戻る（0.3 秒）。
+/// 素早く押して縮む前に離れても、離したときの弾みと光は必ず出る。押した瞬間にボタン音も鳴らす
+struct PressFeedback: ViewModifier {
+    let isPressed: Bool
+    var pressedScale: CGFloat = Self.pressedScale
+
+    static let pressedScale: CGFloat = 0.92
+    /// 離したときの弾みの大きさと、白く光る強さ
+    static let popScale: CGFloat = 1.06
+    static let flash = 0.16
+
+    /// 離した回数。変わるたびに弾みと光を始める
+    @State private var releases = 0
+
+    private struct Pop {
+        var scale: CGFloat = 1
+        var flash = 0.0
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(isPressed ? pressedScale : 1)
+            .brightness(isPressed ? -0.06 : 0)
+            .animation(.easeOut(duration: 0.08), value: isPressed)
+            .keyframeAnimator(initialValue: Pop(), trigger: releases) { view, pop in
+                view.scaleEffect(pop.scale).brightness(pop.flash)
+            } keyframes: { _ in
+                KeyframeTrack(\.scale) {
+                    CubicKeyframe(Self.popScale, duration: 0.12)
+                    CubicKeyframe(1, duration: 0.2)
+                }
+                KeyframeTrack(\.flash) {
+                    LinearKeyframe(Self.flash, duration: 0.05)
+                    CubicKeyframe(0, duration: 0.25)
+                }
+            }
+            .onChange(of: isPressed) { _, pressed in
+                if !pressed { releases += 1 }
+            }
+            .pressSound(isPressed)
     }
 }
 

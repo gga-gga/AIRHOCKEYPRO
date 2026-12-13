@@ -546,19 +546,10 @@ struct PauseCircleButton: View {
                 }
             }
         }
-        .buttonStyle(PressScaleStyle())
+        .buttonStyle(PressScaleButtonStyle())
         .frame(width: space.length(Self.diameter), height: space.length(Self.diameter))
         .contentShape(Circle())
         .accessibilityLabel("一時停止")
-    }
-}
-
-private struct PressScaleStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.92 : 1)
-            .opacity(configuration.isPressed ? 0.8 : 1)
-            .pressSound(configuration.isPressed)
     }
 }
 

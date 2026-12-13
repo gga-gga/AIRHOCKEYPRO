@@ -217,6 +217,7 @@ struct InfoPanel: View {
                     Group {
                         if let url = line.link {
                             Link(destination: url) { Text(line.text).underline() }
+                                .buttonStyle(PressScaleButtonStyle())   // ほかのボタンと同じ押した反応
                         } else {
                             Text(line.text)
                         }
