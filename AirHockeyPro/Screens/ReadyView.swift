@@ -201,7 +201,7 @@ private struct ReadyPanel: View {
 
 /// 上から見た絵（横向きの座標。右が赤の人、左が青の人）。3.6 秒でくり返す：
 /// 0〜1 秒でタブレットを下から持ってきて、縦から横に向きを変えながら置く → 置いたところに輪 →
-/// 左右から人が寄り、人からタブレットへ向かう矢印が流れる → 3.2 秒から薄れて最初から
+/// 左右から人（上から見た姿）が寄り、人からタブレットへ向かう矢印が流れる → 3.2 秒から絵全体が一度に薄れて最初から
 private struct SetupIllustration: View {
     let elapsed: Double
     let space: BoardSpace
@@ -214,57 +214,66 @@ private struct SetupIllustration: View {
             let fade = 1 - Ease.clamp((u - 3.2) / 0.4)
             ctx.translateBy(x: size.width / 2, y: size.height / 2)
             ctx.scaleBy(x: space.length(1), y: space.length(1))
+
+            // 部品ごとに薄くすると、重なったところ（腕と肩、髪と額など）が透けてばらついて見えるので、
+            // 絵全体を 1 枚の層に不透明で描き、層ごと fade で一度に薄くする
             ctx.opacity = fade
+            ctx.drawLayer { layer in
+                layer.opacity = 1
 
-            // テーブル
-            let table = Path(roundedRect: CGRect(x: -190, y: -120, width: 380, height: 240), cornerRadius: 24)
-            ctx.fill(table, with: .color(.white.opacity(0.06)))
-            ctx.stroke(table, with: .color(.white.opacity(0.12)), lineWidth: 3)
+                // テーブル
+                let table = Path(roundedRect: CGRect(x: -190, y: -120, width: 380, height: 240), cornerRadius: 24)
+                layer.fill(table, with: .color(.white.opacity(0.06)))
+                layer.stroke(table, with: .color(.white.opacity(0.12)), lineWidth: 3)
 
-            // 人：左右から寄る
-            let people = Ease.outCubic(Ease.clamp((u - 1.0) / 0.5))
-            if people > 0 {
-                var c = ctx
-                c.opacity = fade * people
-                figure(&c, x: 262 + 60 * (1 - people), color: Palette.redDark, faceRight: false)
-                figure(&c, x: -262 - 60 * (1 - people), color: Palette.blueDark, faceRight: true)
-            }
+                // 人：左右から寄る。2 人を別の層に不透明で描き、層ごと people の濃さで重ねる
+                let people = Ease.outCubic(Ease.clamp((u - 1.0) / 0.5))
+                if people > 0 {
+                    var c = layer
+                    c.opacity = people
+                    c.drawLayer { figures in
+                        figures.opacity = 1
+                        figure(&figures, x: 262 + 60 * (1 - people), color: Palette.redDark, faceRight: false)
+                        figure(&figures, x: -262 - 60 * (1 - people), color: Palette.blueDark, faceRight: true)
+                    }
+                }
 
-            // タブレット：下から持ってきて、縦から横に向きを変えながら置く
-            let e = Ease.outCubic(Ease.clamp(u / 1.0))
-            ctx.drawLayer { c in
-                c.translateBy(x: 0, y: 240 * (1 - e))
-                c.rotate(by: .radians(-.pi / 2 * (1 - e)))
-                let s = 1.25 - 0.25 * e
-                c.scaleBy(x: s, y: s)
-                c.addFilter(.shadow(color: .black.opacity(0.6), radius: 15 * (1 - e) + 5, x: 0, y: 20 * (1 - e) + 4))
-                tablet(&c, width: 260, height: 170)
-            }
+                // タブレット：下から持ってきて、縦から横に向きを変えながら置く
+                let e = Ease.outCubic(Ease.clamp(u / 1.0))
+                layer.drawLayer { c in
+                    c.translateBy(x: 0, y: 240 * (1 - e))
+                    c.rotate(by: .radians(-.pi / 2 * (1 - e)))
+                    let s = 1.25 - 0.25 * e
+                    c.scaleBy(x: s, y: s)
+                    c.addFilter(.shadow(color: .black.opacity(0.6), radius: 15 * (1 - e) + 5, x: 0, y: 20 * (1 - e) + 4))
+                    tablet(&c, width: 260, height: 170)
+                }
 
-            // 置いたときの輪
-            let ring = Ease.clamp((u - 1.0) / 0.5)
-            if u >= 1, ring < 1 {
-                let grow = 40 * ring
-                let path = Path(roundedRect: CGRect(x: -130 - grow, y: -85 - grow, width: 260 + grow * 2, height: 170 + grow * 2),
-                                cornerRadius: 18 + 20 * ring)
-                var c = ctx
-                c.opacity = fade * (1 - ring)
-                c.stroke(path, with: .color(.white), lineWidth: 6 * (1 - ring))
-            }
+                // 置いたときの輪
+                let ring = Ease.clamp((u - 1.0) / 0.5)
+                if u >= 1, ring < 1 {
+                    let grow = 40 * ring
+                    let path = Path(roundedRect: CGRect(x: -130 - grow, y: -85 - grow, width: 260 + grow * 2, height: 170 + grow * 2),
+                                    cornerRadius: 18 + 20 * ring)
+                    var c = layer
+                    c.opacity = 1 - ring
+                    c.stroke(path, with: .color(.white), lineWidth: 6 * (1 - ring))
+                }
 
-            // 人からタブレットへ向かう矢印（3 つが順に光る）
-            if u > 1.5 {
-                for i in 0..<3 {
-                    let a = 0.25 + 0.75 * max(0, sin((u * 3 - Double(i) * 0.5) * .pi * 0.66))
-                    var c = ctx
-                    c.opacity = fade * a * Ease.clamp((u - 1.5) / 0.3)
-                    for side in [1.0, -1.0] {
-                        let x = side * (205 - Double(i) * 22)
-                        var p = Path()
-                        p.move(to: CGPoint(x: x + side * 8, y: -14))
-                        p.addLine(to: CGPoint(x: x - side * 6, y: 0))
-                        p.addLine(to: CGPoint(x: x + side * 8, y: 14))
-                        c.stroke(p, with: .color(.white), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+                // 人からタブレットへ向かう矢印（3 つが順に光る）
+                if u > 1.5 {
+                    for i in 0..<3 {
+                        let a = 0.25 + 0.75 * max(0, sin((u * 3 - Double(i) * 0.5) * .pi * 0.66))
+                        var c = layer
+                        c.opacity = a * Ease.clamp((u - 1.5) / 0.3)
+                        for side in [1.0, -1.0] {
+                            let x = side * (178 - Double(i) * 18)
+                            var p = Path()
+                            p.move(to: CGPoint(x: x + side * 8, y: -14))
+                            p.addLine(to: CGPoint(x: x - side * 6, y: 0))
+                            p.addLine(to: CGPoint(x: x + side * 8, y: 14))
+                            c.stroke(p, with: .color(.white), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+                        }
                     }
                 }
             }
@@ -272,20 +281,48 @@ private struct SetupIllustration: View {
         .allowsHitTesting(false)
     }
 
-    /// 上から見た人（頭と肩と手）。faceRight なら右を向く
+    /// 肌と髪の色
+    private static let skin = Color(hex: 0xF1C9A5)
+    private static let hair = Color(hex: 0x2A2A2A)
+
+    /// 上から見た人：肩、台へ伸ばした腕と台に置いた手。頭は髪の毛（上から見えるのはほぼ髪）で、台の側にだけ額がのぞく。
+    /// faceRight なら右（台の側）を向く
     private func figure(_ ctx: inout GraphicsContext, x: CGFloat, color: Color, faceRight: Bool) {
         var c = ctx
         c.translateBy(x: x, y: 0)
         if !faceRight { c.scaleBy(x: -1, y: 1) }
-        c.fill(Path(ellipseIn: CGRect(x: -56, y: -78, width: 60, height: 156)), with: .color(color))
-        let head = Path(ellipseIn: CGRect(x: -26, y: -30, width: 60, height: 60))
-        c.fill(head, with: .color(Color(hex: 0xE9E9E9)))
-        c.stroke(head, with: .color(color), lineWidth: 5)
-        for (y, angle) in [(-36.0, 0.5), (36.0, -0.5)] {
-            let hand = Path(ellipseIn: CGRect(x: -18, y: -11, width: 36, height: 22))
-                .applying(CGAffineTransform(rotationAngle: angle).concatenating(CGAffineTransform(translationX: 26, y: y)))
-            c.fill(hand, with: .color(color))
+
+        // 腕（黒い縁の太い線）。肩から台へ伸ばす
+        let hands = [CGPoint(x: 58, y: -46), CGPoint(x: 58, y: 46)]
+        for (i, shoulderY) in [-60.0, 60.0].enumerated() {
+            let shoulder = CGPoint(x: -8, y: shoulderY)
+            let hand = hands[i]
+            var arm = Path()
+            arm.move(to: shoulder)
+            arm.addQuadCurve(to: hand, control: CGPoint(x: (shoulder.x + hand.x) / 2 + 6, y: shoulderY * 0.9))
+            c.stroke(arm, with: .color(.black), style: StrokeStyle(lineWidth: 36, lineCap: .round, lineJoin: .round))
+            c.stroke(arm, with: .color(color), style: StrokeStyle(lineWidth: 26, lineCap: .round, lineJoin: .round))
         }
+        // 手
+        for hand in hands {
+            let path = Path(ellipseIn: CGRect(x: hand.x - 15, y: hand.y - 15, width: 30, height: 30))
+            c.fill(path, with: .color(Self.skin))
+            c.stroke(path, with: .color(.black), lineWidth: 4)
+        }
+        // 肩（体）と、背中側の薄い光
+        let body = Path(ellipseIn: CGRect(x: -44, y: -80, width: 64, height: 160))
+        c.fill(body, with: .color(color))
+        c.stroke(body, with: .color(.black), lineWidth: 5)
+        var shine = c
+        shine.clip(to: body)
+        shine.fill(Path(CGRect(x: -60, y: -90, width: 40, height: 180)), with: .color(.white.opacity(0.12)))
+        // 頭：額（台の側）と髪の毛
+        let head = Path(ellipseIn: CGRect(x: -27, y: -31, width: 62, height: 62))
+        var face = c
+        face.clip(to: head)
+        face.fill(head, with: .color(Self.skin))
+        face.fill(Path(ellipseIn: CGRect(x: -39, y: -32, width: 64, height: 64)), with: .color(Self.hair))
+        c.stroke(head, with: .color(.black), lineWidth: 5)
     }
 
     /// 上から見たタブレット。画面には台の絵（右が赤・左が青）
