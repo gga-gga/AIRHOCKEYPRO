@@ -47,7 +47,7 @@ struct GameScreen: View {
         return .points(rules.targetScore ?? 10)
     }
 
-    /// 先取点の試合で、次の 1 点で勝ちが決まる側（得点板の枠をその色で脈打たせる）
+    /// 先取点の試合で、次の 1 点で勝ちが決まる側（その側の得点のカプセルを光らせる）
     private var matchPoint: ScoreBoard.MatchPoint {
         guard rules.targetScore != nil else { return .none }
         let s1 = controller.score1, s2 = controller.score2

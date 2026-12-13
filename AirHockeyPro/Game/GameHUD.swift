@@ -9,7 +9,8 @@ import SwiftUI
 // - 得点が入ると、セグメントが一瞬ばらばらに点き → 新しい数字が 3 回点滅し、カプセルが弾んで光が引く
 // - 残り時間は液晶らしく、古い数字が少し残って消える。コロンは 1 秒ごとに点滅
 // - 残り 10 秒からは赤。1 秒ごとに枠が赤く光って数字が弾む。0 になったら点滅
-// - 先取点の試合で、どちらかがあと 1 点になったら、その側の色で枠が脈打つ
+// - 先取点の試合で、どちらかがあと 1 点になったら、その側の得点のカプセルが明るく脈打ち、外側の輪が同じ拍で光り、
+//   縁を 2 つの光が回り続ける（数字は点滅させない。どちらもあと 1 点なら両方）
 
 struct ScoreBoard: View {
     /// 得点の間に出す情報
@@ -83,11 +84,13 @@ struct ScoreBoard: View {
             let now = context.date
             VStack(spacing: space.length(Self.spacing)) {
                 ScorePill(score: score1, color: Palette.redDark, glow: Palette.redLight,
-                          elapsed: now.timeIntervalSince(score1ChangedAt), space: space)
+                          elapsed: now.timeIntervalSince(score1ChangedAt), reach: matchPoint.red,
+                          clock: now.timeIntervalSinceReferenceDate, space: space)
                 infoRow(now: now)
                     .frame(height: space.length(infoHeight))
                 ScorePill(score: score2, color: Palette.blueDark, glow: Palette.blueLight,
-                          elapsed: now.timeIntervalSince(score2ChangedAt), space: space)
+                          elapsed: now.timeIntervalSince(score2ChangedAt), reach: matchPoint.blue,
+                          clock: now.timeIntervalSinceReferenceDate, space: space)
             }
             .padding(space.length(Self.padding))
             .frame(width: space.length(Self.size.width), height: space.length(Self.size.height))
@@ -154,12 +157,7 @@ struct ScoreBoard: View {
         let clock = now.timeIntervalSinceReferenceDate
         switch info {
         case .points(let target):
-            // あと 1 点の側の色で枠が脈打ち、数字がゆっくり点滅する（両方なら赤と青が交互）
-            let pulsing = matchPoint.red || matchPoint.blue
-            let pulseColor = matchPoint.red && matchPoint.blue
-                ? (Int(clock * 2) % 2 == 0 ? Palette.redLight : Palette.blueLight)
-                : (matchPoint.red ? Palette.redLight : Palette.blueLight)
-            let pulse = 0.5 + 0.5 * sin(clock * .pi * 3)
+            // あと 1 点の知らせは得点のカプセルの側で出すので、ここは動かさない
             shape
                 .fill(.white)
                 .overlay {
@@ -169,15 +167,6 @@ struct ScoreBoard: View {
                         .minimumScaleFactor(0.5)
                         .frame(width: space.length(62), height: space.length(92))
                         .rotationEffect(.degrees(-90))
-                        .opacity(pulsing && clock.truncatingRemainder(dividingBy: 1) >= 0.7 ? 0.3 : 1)
-                }
-                .overlay {
-                    if pulsing {
-                        shape
-                            .inset(by: -space.length(2))
-                            .stroke(pulseColor, lineWidth: space.length(3 + 3 * pulse))
-                            .shadow(color: pulseColor, radius: space.length(9 * pulse))
-                    }
                 }
 
         case .countdown(let seconds, let overtime):
@@ -228,6 +217,10 @@ private struct ScorePill: View {
     let glow: Color
     /// 得点が入ってからの秒数
     let elapsed: Double
+    /// 先取点の試合で、あと 1 点
+    var reach = false
+    /// 脈打ちと回る光の時計（秒）
+    var clock: Double = 0
     let space: BoardSpace
 
     /// 得点が入ったときの演出の長さ
@@ -239,12 +232,46 @@ private struct ScorePill: View {
     var body: some View {
         let dt = elapsed
         let live = dt >= 0 && dt < Self.duration
+        // あと 1 点：明るさの脈（約 0.83 秒ごと）
+        let pulse = 0.5 + 0.5 * sin(clock * .pi * 2.4)
         Capsule()
             .fill(color)
+            .overlay(Capsule().fill(glow).opacity(reach ? 0.12 + 0.26 * pulse : 0))
             .overlay(Capsule().fill(.white).opacity(live && dt < 0.5 ? 0.35 * (1 - dt / 0.5) : 0))
             .overlay(digits(dt: dt, live: live))
+            .overlay {
+                if reach {
+                    // 縁を 2 つの光が回る（1.1 秒で 1 周）
+                    Capsule()
+                        .inset(by: space.length(3.5))
+                        .stroke(Self.chaser(angle: -Double.pi / 2 + clock * 2 * Double.pi / 1.1),
+                                lineWidth: space.length(6))
+                        .shadow(color: .white, radius: space.length(5))
+                }
+            }
+            .background {
+                if reach {
+                    // 外側の輪（得点板の黒い縁の上）が、明るさの脈と同じ拍で光る
+                    Capsule()
+                        .inset(by: -space.length(4))
+                        .stroke(glow, lineWidth: space.length(3))
+                        .shadow(color: glow, radius: space.length((8 + 12 * pulse) / 2))
+                        .opacity(0.45 + 0.55 * pulse)
+                }
+            }
             .shadow(color: glow.opacity(live ? 1 : 0), radius: space.length(live ? 20 * (1 - dt / Self.duration) : 0))
             .scaleEffect(scale(dt: dt, live: live))
+    }
+
+    /// 縁を回る光：向かい合う 2 か所に、尾を引いた白い光
+    private static func chaser(angle: Double) -> AngularGradient {
+        let clear = Color.white.opacity(0)
+        return AngularGradient(stops: [
+            .init(color: clear, location: 0), .init(color: clear, location: 0.28),
+            .init(color: .white.opacity(0.9), location: 0.46), .init(color: .white, location: 0.5),
+            .init(color: clear, location: 0.5), .init(color: clear, location: 0.78),
+            .init(color: .white.opacity(0.9), location: 0.96), .init(color: .white, location: 1),
+        ], center: .center, angle: .radians(angle))
     }
 
     /// 0.14 秒でふくらみ、そのあと揺れながら戻る
