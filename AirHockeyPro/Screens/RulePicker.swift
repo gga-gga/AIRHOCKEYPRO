@@ -200,7 +200,7 @@ struct RuleMenu: View {
     /// 長さを選んだら閉じる
     let onSelect: () -> Void
 
-    static let size = CGSize(width: 820, height: 380)
+    static let size = CGSize(width: 820, height: 410)
 
     private var isTimed: Bool { length.targetScore == nil }
 
@@ -214,9 +214,10 @@ struct RuleMenu: View {
             row(y: 82, title: "POINTS", subtitle: "先取", options: MatchLength.pointCases)
             row(y: 212, title: "TIME", subtitle: "時間制", options: MatchLength.timeCases)
 
+            // 区切りの線は TIME の札（下端 278）の下に間を空けて引く
             Rectangle().fill(.white.opacity(0.08))
                 .frame(width: space.length(Self.size.width - 80), height: space.length(2))
-                .position(at(Self.size.width / 2, 266))
+                .position(at(Self.size.width / 2, 300))
             deuceRow
         }
         .frame(width: space.length(Self.size.width), height: space.length(Self.size.height))
@@ -310,6 +311,6 @@ struct RuleMenu: View {
         }
         .padding(.horizontal, space.length(44))
         .frame(width: space.length(Self.size.width))
-        .position(at(Self.size.width / 2, 318))
+        .position(at(Self.size.width / 2, 350))
     }
 }

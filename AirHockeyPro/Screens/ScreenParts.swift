@@ -425,25 +425,43 @@ struct PressScaleButtonStyle: ButtonStyle {
 
 // MARK: - 得点（黒いカプセルに赤と青、立てた 7 セグ）
 
-/// 結果画面の得点。対戦画面の得点の列を横にしたもの
+/// CPU 対戦の結果画面の得点。対戦画面の得点の列を横にしたもの。
+/// 勝った側の札は明るい色（濃い色と明るい色の中間）に白い縁と淡く脈打つ光、負けた側の札はやや暗い色で数字も少し薄い。
+/// t は画面が出てからの時間（光は 1 秒から）
 struct ScorePair: View {
     let score1: Int
     let score2: Int
     let space: BoardSpace
+    var t: Double = 0
 
     static let size = CGSize(width: 330, height: 113)
 
     var body: some View {
+        let player1Won = score1 > score2
         HStack(spacing: space.length(15)) {
-            Capsule().fill(Palette.redDark)
-                .overlay(SevenSegmentNumber(value: score1, space: space, upright: true))
-            Capsule().fill(Palette.blueDark)
-                .overlay(SevenSegmentNumber(value: score2, space: space, upright: true))
+            side(value: score1, won: player1Won,
+                 bright: Color(hex: 0xE00000), dim: Color(hex: 0x730000), light: Palette.redLight)
+            side(value: score2, won: !player1Won,
+                 bright: Color(hex: 0x0B88B9), dim: Color(hex: 0x0D3A4E), light: Palette.blueLight)
         }
         .padding(space.length(11))
         .frame(width: space.length(Self.size.width), height: space.length(Self.size.height))
         .background(Capsule().fill(.black))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("得点 \(score1) 対 \(score2)")
+    }
+
+    private func side(value: Int, won: Bool, bright: Color, dim: Color, light: Color) -> some View {
+        let glow = 0.5 + 0.5 * sin(max(0, t - 1.1) * 4)
+        return Capsule().fill(won ? bright : dim)
+            .shadow(color: won && t > 1.0 ? light : .clear, radius: space.length((10 + 8 * glow) / 2))
+            .overlay {
+                if won {
+                    Capsule().inset(by: space.length(2))
+                        .stroke(.white.opacity(0.85), lineWidth: space.length(3))
+                }
+            }
+            .overlay(SevenSegmentNumber(value: value, space: space, upright: true,
+                                        color: won ? .white : .white.opacity(0.55)))
     }
 }
