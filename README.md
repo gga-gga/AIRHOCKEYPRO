@@ -67,8 +67,9 @@ Teko の 0.83 倍にし（`AppFont.japaneseScale`）、名前の文字そのも�
 | `panel_close_sound.wav` | HOME でルールのパネルを閉じた。開く音の逆向きに「ポスッ↓」と下がり、最後に小さく「トッ」と収まる |
 | `pause_sound.wav` | 対戦を中断した。レコードが止まるように音程が「ヴゥン↓」と落ちて「カチッ」 |
 | `resume_sound.wav` | 中断画面を閉じた。明るい 2 音「ポポン↑」（このあと再開の 3・2・1 は count_sound と go_sound） |
+| `title_voice.mp3` | タイトル画面で PRO の札が収まったところ（0.95 秒）の「AIR HOCKEY PRO」のナレーション（声は 1.3 秒。その間 BGM を小さくする。それまでに押したら鳴らさない）。ElevenLabs の有料プランで作った AI 音声で、手は加えていない（頭に 0.1 秒の無音があるので 0.85 秒に鳴らす） |
 
-wav の 13 個はプログラムで合成した音です（`Tools/make_sounds.py`。Python と numpy で `python Tools/make_sounds.py AirHockeyPro/Resources/Sounds` を実行すると作り直せます）。ボタンの音は OtoLogic（https://otologic.jp）の素材で、クリエイティブ・コモンズ 表示 4.0 のため、タイトル画面の左下「VER 1.0 ⓘ」から開く詳細・クレジット（`Screens/InfoPanel.swift`）に「ボタンの音：OtoLogic」と URL・ライセンスを出しています。効果音ラボもクレジットは任意ですが、同じ欄に「試合中の効果音の一部：効果音ラボ」と URL を出しています。
+wav の 13 個はプログラムで合成した音です（`Tools/make_sounds.py`。Python と numpy で `python Tools/make_sounds.py AirHockeyPro/Resources/Sounds` を実行すると作り直せます）。ボタンの音は OtoLogic（https://otologic.jp）の素材で、クリエイティブ・コモンズ 表示 4.0 のため、タイトル画面の左下「VER 1.0 ⓘ」から開く詳細・クレジット（`Screens/InfoPanel.swift`）に「ボタンの音：OtoLogic」と URL・ライセンスを出しています。効果音ラボもクレジットは任意ですが、同じ欄に「試合中の効果音の一部：効果音ラボ」と URL を出しています。ナレーションは ElevenLabs で作った音声です。無料プランで作った音声は商用で使えない（利用規約 1(c)）ため、有料プランで作ったものを使っています。クレジットの決まりはありませんが、同じ欄に「タイトルのナレーション：ElevenLabs（AI 音声）」と出しています。
 BGM は iOS 版で追加しました（`Resources/Music`。すべて `Tools/make_bgm.py` で合成した曲で、つなぎ目なくくり返します）。
 
 | ファイル | 流れる場面 |

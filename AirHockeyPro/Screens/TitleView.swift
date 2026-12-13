@@ -6,6 +6,7 @@ import SwiftUI
 /// - 0.45 秒：赤い帯の上に AIR HOCKEY が叩きつけられる（白い光・輪・画面の揺れ）
 /// - 0.62 秒：青い帯の上に PRO の札がひねりながら飛び出す
 /// - 0.9 秒から：後ろを光るパックが飛び交う（帯の裏もくぐる。軌跡は跳ね返った壁の側の色）
+/// - 0.95 秒：PRO の札が収まったところで「AIR HOCKEY PRO」のナレーション（声は 1.3 秒。その間 BGM を小さくする）
 /// - 1.2 秒から：TAP TO START が点滅。1.3 秒から 2.6 秒ごとに光の筋がロゴを横切る
 /// - どこを押しても（登場の途中でも）、帯が飛び去りロゴがふくらんで消えて、初期画面へ
 /// - 左下の「VER 1.0 ⓘ」の札だけは別：押すと詳細・クレジット（InfoPanel）が開く。開いているあいだは始めない
@@ -21,6 +22,10 @@ struct TitleView: View {
     private static let logoTime = 0.45
     private static let badgeTime = 0.62
     private static let rallyTime = 0.9
+    /// ナレーションを鳴らし始める時刻と、BGM を小さくしておく長さ（声が終わるまで）。
+    /// 音のファイルは頭に 0.1 秒の無音があるので、0.85 秒に鳴らすと 0.95 秒に声が出る
+    private static let voiceTime = 0.85
+    private static let voiceLength = 1.5
     private static let promptTime = 1.2
     private static let shineTime = 1.3
     private static let shineInterval = 2.6
@@ -90,6 +95,16 @@ struct TitleView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.logoTime) { sound.play(.titleHit) }
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.badgeTime) { sound.play(.resultScore) }
             BGMPlayer.shared.play(.title, fadeIn: 0.1)
+            // ナレーション：それまでに押されていたら鳴らさない。鳴り始めたら押されても最後まで鳴らす
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.voiceTime) {
+                guard tapTime == nil else { return }
+                sound.play(.titleVoice)
+                BGMPlayer.shared.setDucked(true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.voiceLength) {
+                    // 押されていれば BGM はもう消えている（HOME の曲を小さくしないように）
+                    if tapTime == nil { BGMPlayer.shared.setDucked(false) }
+                }
+            }
         }
     }
 

@@ -36,6 +36,7 @@ final class SoundPlayer {
         case panelClose = "panel_close_sound"       // HOME：ルールのパネルを閉じた
         case pause = "pause_sound"                  // 対戦中：中断した（中断画面が出る）
         case resume = "resume_sound"                // 対戦中：中断画面を閉じた（このあと再開の 3・2・1）
+        case titleVoice = "title_voice"             // タイトル画面：「AIR HOCKEY PRO」のナレーション（ElevenLabs の声そのまま）
     }
 
     /// 同じ形式の音で同時に鳴らせる数
