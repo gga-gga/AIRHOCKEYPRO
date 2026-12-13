@@ -183,6 +183,8 @@ struct VersusBadge: View {
     let space: BoardSpace
     /// 直径（盤面座標）。縁や文字もこれに合わせて大きくする
     var diameter: CGFloat = 96
+    /// 文字の濃さ。対戦カードの最後に VS が迫ってきて画面を埋めるとき、白い面だけが残るよう薄くする
+    var letterOpacity: Double = 1
 
     var body: some View {
         let k = diameter / 96
@@ -190,6 +192,7 @@ struct VersusBadge: View {
             Circle().fill(.black)
             Circle().fill(.white).padding(space.length(8 * k))
             CenteredText(text: "VS", font: AppFont.teko(size: space.length(50 * k), weight: 700), color: .black)
+                .opacity(letterOpacity)
         }
         .frame(width: space.length(diameter), height: space.length(diameter))
         .shadow(color: .black.opacity(0.5), radius: space.length(6))

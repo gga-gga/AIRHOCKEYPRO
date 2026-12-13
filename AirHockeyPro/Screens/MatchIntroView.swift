@@ -14,7 +14,8 @@ import SwiftUI
 /// - 1.05 秒：青（プレイヤー2）の帯が右から叩きつけるように差し込み、同じように小さく揺れる
 /// - 1.55 秒：中央に VS が叩きつけられる（重低音の「ドゥン」・白い光・輪・大きな揺れ）
 /// - 1.8 秒：下からルールがせり上がる
-/// - 3.0 秒：帯が左右へ飛び去り、VS がふくらんで消える。3.2 秒から暗くして、3.4 秒で対戦画面へ
+/// - 2.75 秒：VS がこちらへ迫ってきて、どんどん速く大きくなる（2.95 秒から帯は左右へ飛び去り、MATCH UP とルールは消える）。
+///   黒い縁の輪が画面の外へ抜け、白い面が画面を埋めたところ（3.4 秒）で対戦画面へ。対戦画面は白からほどける
 ///
 /// 2 人対戦（タブレットは 2 人の間に置いてあり、上下の端に 1 人ずつ座る）：
 /// 両方の人にとって正面になるよう、自分の帯（名前）は自分の側に自分の向きで出す（上の人のぶんは逆さ）。
@@ -45,8 +46,9 @@ struct MatchIntroView: View {
     private static let blueTime = 1.05
     private static let vsTime = 1.55
     private static let ruleTime = 1.8
-    private static let exitTime = 3.0
-    private static let darkenTime = 3.2
+    /// VS が迫ってくるのを始める時刻と、帯が飛び去るのを始める時刻
+    private static let zoomTime = 2.75
+    private static let exitTime = 2.95
 
     // 配置（900 x 1300 の座標）
     private static let redBand: ClosedRange<CGFloat> = 300...560
@@ -82,9 +84,9 @@ struct MatchIntroView: View {
                     }
                     .offset(x: space.length(shake.width), y: space.length(shake.height))
 
-                    // VS の瞬間の白い光と、最後の暗転
+                    // VS の瞬間の白い光と、最後に白で埋めきる 0.1 秒（迫ってきた VS の白い面のあと、画面の四隅まで）
                     Color.white.opacity(0.35 * flash(t))
-                    Color.black.opacity(Ease.clamp((t - Self.darkenTime) / (Self.length - Self.darkenTime)))
+                    Color.white.opacity(Ease.clamp((t - (Self.length - 0.12)) / 0.1))
                 }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             }
@@ -176,11 +178,11 @@ struct MatchIntroView: View {
                     .position(space.point(Self.center.x, Self.center.y))
             }
 
-            // 2.4 倍から叩きつけるように縮んで止まり、退場ではふくらんで消える
+            // 2.4 倍から叩きつけるように縮んで止まり、最後はこちらへ迫ってきて画面を埋める
             let k = Ease.clamp(local / 0.22)
-            VersusBadge(space: space, diameter: 192)
-                .scaleEffect((2.4 - 1.4 * Ease.outBack(k)) * (1 + 0.8 * exit))
-                .opacity(Ease.clamp(local / 0.04) * (1 - out))
+            VersusBadge(space: space, diameter: 192, letterOpacity: Self.letterOpacity(t))
+                .scaleEffect((2.4 - 1.4 * Ease.outBack(k)) * Self.zoom(t))
+                .opacity(Ease.clamp(local / 0.04))
                 .position(space.point(Self.center.x, Self.center.y))
         }
     }
@@ -259,9 +261,9 @@ struct MatchIntroView: View {
                         .opacity(1 - wave)
                         .offset(y: space.length(vsY))
                 }
-                VersusBadge(space: space, diameter: 192)
-                    .scaleEffect((2.4 - 1.4 * Ease.outBack(k)) * (1 + 0.8 * exit))
-                    .opacity(Ease.clamp(local / 0.04) * (1 - out))
+                VersusBadge(space: space, diameter: 192, letterOpacity: Self.letterOpacity(t))
+                    .scaleEffect((2.4 - 1.4 * Ease.outBack(k)) * Self.zoom(t))
+                    .opacity(Ease.clamp(local / 0.04))
                     .offset(y: space.length(vsY))
             }
 
@@ -270,6 +272,20 @@ struct MatchIntroView: View {
                 .offset(y: space.length(190 + 30 * (1 - Ease.outCubic(ruleT))))
         }
         .frame(width: space.length(Self.sharedSize.width), height: space.length(Self.sharedSize.height))
+    }
+
+    // MARK: - VS が迫ってくる
+
+    /// 最後に VS がこちらへ迫ってくるときの倍率。近づく速さは一定なので、見かけの大きさは 1 / 距離 で
+    /// どんどん速くふくらみ、3.4 秒で 12.5 倍（白い面が画面を埋める）
+    private static func zoom(_ t: Double) -> CGFloat {
+        let p = Ease.clamp((t - zoomTime) / (length - zoomTime))
+        return CGFloat(1 / (1 - 0.92 * pow(p, 1.5)))
+    }
+
+    /// 大きくなった VS の文字は薄くして、白い面だけが画面を埋めるようにする
+    private static func letterOpacity(_ t: Double) -> Double {
+        1 - Ease.clamp((Double(zoom(t)) - 2.5) / 3)
     }
 
     // MARK: - 揺れと光

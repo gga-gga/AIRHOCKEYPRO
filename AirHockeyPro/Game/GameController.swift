@@ -81,7 +81,7 @@ final class GameController: ObservableObject {
     /// 順に出す数字と、1 つを出しておく時間
     static let countdownNumbers = [3, 2, 1]
     static let countdownStep: Double = 1.0
-    /// 画面が出てから「3」を出すまでの間（対戦カードから暗いところを抜けて、盤面を目に入れる間）。
+    /// 画面が出てから「3」を出すまでの間（対戦カードの白く埋まった画面から白がほどけて、盤面を目に入れる間）。
     /// この間はカウントダウンの経過時間が負（盤面だけを見せる）
     static let countdownLeadIn: Double = 0.4
     /// GO! を出す時刻（カウントダウン開始から）。同時にパックが中央に現れる
