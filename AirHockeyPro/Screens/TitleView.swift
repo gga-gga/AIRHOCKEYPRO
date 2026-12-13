@@ -24,7 +24,7 @@ struct TitleView: View {
     private static let promptTime = 1.2
     private static let shineTime = 1.3
     private static let shineInterval = 2.6
-    /// 押してから初期画面に切り替えるまで
+    /// 押してから帯とロゴが飛び去るまで（BGM もこの間に消す）。HOME へは切り替えの帯（Curtain.swapTime）で替わる
     private static let exitLength = 0.35
 
     // 配置（900 x 1300 の座標）
@@ -99,7 +99,8 @@ struct TitleView: View {
         SoundPlayer.shared.play(.button)
         SoundPlayer.shared.play(.whoosh)
         BGMPlayer.shared.stop(fade: Self.exitLength)
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.exitLength) { onStart() }
+        // 帯が飛び去る動きは、ContentView の切り替えの帯（CurtainOverlay）が覆うまでの間に見える
+        onStart()
     }
 
     private func content(_ space: BoardSpace, t: Double, out: Double) -> some View {

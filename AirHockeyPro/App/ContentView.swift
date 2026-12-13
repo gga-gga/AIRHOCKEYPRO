@@ -23,13 +23,42 @@ enum Screen: Equatable {
 
 struct ContentView: View {
     @State private var screen: Screen = .title
+    /// 画面の切り替えの帯（CurtainOverlay）が始まった時刻。出ていなければ nil
+    @State private var curtainStart: Date?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        ZStack {
+            screens
+            if let start = curtainStart {
+                CurtainOverlay(start: start)
+                    .ignoresSafeArea()
+            }
+        }
+        // アプリが裏に回ったら BGM を止め、戻ったら続きから（試合中は一時停止のまま）
+        .onChange(of: scenePhase) { _, phase in
+            BGMPlayer.shared.setAppActive(phase == .active)
+        }
+        .statusBarHidden()
+        .preferredColorScheme(.light)
+    }
+
+    /// タイトル → HOME、結果 → HOME、HOME と履歴の行き来は、斜めの帯が横切って画面を替える（iOS 版で追加）。
+    /// 帯が画面を覆いきったところ（Curtain.swapTime）で替える。帯が出ている間の次の切り替えは受けつけない
+    private func switchWithCurtain(to next: Screen, whoosh: Bool = true) {
+        guard curtainStart == nil else { return }
+        if whoosh { SoundPlayer.shared.play(.whoosh) }
+        curtainStart = Date()
+        DispatchQueue.main.asyncAfter(deadline: .now() + Curtain.swapTime) { screen = next }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Curtain.length) { curtainStart = nil }
+    }
+
+    @ViewBuilder private var screens: some View {
         Group {
             switch screen {
             case .title:
-                TitleView(onStart: { screen = .menu })
+                // タイトルは押したときに自分で「シュッ」を鳴らす
+                TitleView(onStart: { switchWithCurtain(to: .menu, whoosh: false) })
 
             case .menu:
                 MenuView(
@@ -38,7 +67,7 @@ struct ContentView: View {
                         screen = cpu == nil ? .ready(player1: p1, player2: p2, rules: rules)
                                             : .intro(player1: p1, player2: p2, cpu: cpu, rules: rules)
                     },
-                    onShowHistory: { screen = .history }
+                    onShowHistory: { switchWithCurtain(to: .history) }
                 )
 
             case let .intro(p1, p2, cpu, rules):
@@ -65,17 +94,11 @@ struct ContentView: View {
                 )
 
             case let .result(result):
-                ResultView(result: result, onBack: { screen = .menu })
+                ResultView(result: result, onBack: { switchWithCurtain(to: .menu) })
 
             case .history:
-                HistoryView(onBack: { screen = .menu })
+                HistoryView(onBack: { switchWithCurtain(to: .menu) })
             }
         }
-        // アプリが裏に回ったら BGM を止め、戻ったら続きから（試合中は一時停止のまま）
-        .onChange(of: scenePhase) { _, phase in
-            BGMPlayer.shared.setAppActive(phase == .active)
-        }
-        .statusBarHidden()
-        .preferredColorScheme(.light)
     }
 }
