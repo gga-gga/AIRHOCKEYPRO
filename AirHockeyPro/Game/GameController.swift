@@ -59,6 +59,25 @@ final class GameController: ObservableObject {
     /// 試合終了時に呼ばれる（スコア1, スコア2）
     var onFinish: ((Int, Int) -> Void)?
 
+    /// パックが壁・マレットに当たった瞬間（GameView が受け取って、当たった場所に輪を出す）
+    struct Impact {
+        let point: CGPoint
+        /// マレットで打ったなら true、壁で跳ね返ったなら false
+        let isMalletHit: Bool
+        /// 輪の色：上（赤）なら true、下（青）なら false、まだ誰も打っていなければ nil
+        let top: Bool?
+        /// 強さ 0〜1（パックが速いほど大きい）
+        let strength: CGFloat
+    }
+    /// まだ画面に出していない衝突
+    private var pendingImpacts: [Impact] = []
+
+    /// まだ画面に出していない衝突を受け取る（受け取ったぶんは消える）
+    func takeImpacts() -> [Impact] {
+        defer { pendingImpacts.removeAll() }
+        return pendingImpacts
+    }
+
     private var phase = Phase.ready
 
     // MARK: ゴール後の演出
@@ -122,9 +141,18 @@ final class GameController: ObservableObject {
         engine = GameEngine(cpu: cpu, rules: rules)
         remainingSeconds = engine.remainingSeconds
 
-        engine.onWallBounce = { SoundPlayer.shared.play(.wallBounce) }
-        engine.onMalletHit = { [weak self] speed, radius in
+        engine.onWallBounce = { [weak self] point, speed in
+            SoundPlayer.shared.play(.wallBounce)
+            guard let self else { return }
+            // 壁の輪：普段の速さ（10）より遅ければ弱く、最高速（25）付近で最も強い
+            self.pendingImpacts.append(Impact(point: point, isMalletHit: false,
+                                              top: self.engine.snapshot.lastHitTop,
+                                              strength: Self.impactStrength(speed)))
+        }
+        engine.onMalletHit = { [weak self] speed, radius, point, top in
             SoundPlayer.shared.play(Self.hitSound(malletRadius: radius))
+            self?.pendingImpacts.append(Impact(point: point, isMalletHit: true, top: top,
+                                               strength: Self.impactStrength(speed)))
             // 小さいマレットでの速いショット（普段の大きさで打った速さより上）だけ揺らす
             let strength = (speed - 20 * Board.unit) / (5 * Board.unit)
             if strength > 0.1 {
@@ -332,6 +360,11 @@ final class GameController: ObservableObject {
     }
 
     /// マレットの大きさで打球音を変える：最小・最大・それ以外
+    /// 衝突の強さ 0〜1。打ち返した速さは大きいマレットで 10、小さいマレットで 25
+    static func impactStrength(_ speed: CGFloat) -> CGFloat {
+        min(max((speed - 8 * Board.unit) / (17 * Board.unit), 0), 1)
+    }
+
     static func hitSound(malletRadius r: CGFloat) -> SoundPlayer.Effect {
         // ピンチの端で止めた大きさを「最小」「最大」とみなす（小数の誤差ぶんの余裕）
         let tolerance = 0.5 * Board.unit

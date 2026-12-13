@@ -17,6 +17,13 @@ final class GameView: UIView {
     private static let blueTrail = UIColor(red: 0, green: 0xB0 / 255, blue: 0xF0 / 255, alpha: 1).cgColor
     private static let neutralTrail = UIColor(white: 0x59 / 255, alpha: 1).cgColor
 
+    /// 衝突の輪（壁・マレットに当たった場所から広がって消える）。足りなければ古い輪から使い回す
+    private let ringLayers: [CALayer] = (0..<6).map { _ in CALayer() }
+    private var rings: [(impact: GameController.Impact, start: CFTimeInterval)?] = Array(repeating: nil, count: 6)
+    private var nextRing = 0
+    /// いまのフレームの時刻（CADisplayLink の timestamp）
+    private var now: CFTimeInterval = 0
+
     private var displayLink: CADisplayLink?
     private var lastTimestamp: CFTimeInterval?
     private var accumulator: CFTimeInterval = 0
@@ -40,6 +47,11 @@ final class GameView: UIView {
             piece.minificationFilter = .trilinear
             piece.magnificationFilter = .linear
             layer.addSublayer(piece)
+        }
+        // 輪はマレットの上・パックの下（大きいマレットでも輪が隠れず、パックは輪に隠れない）
+        for ring in ringLayers {
+            ring.opacity = 0
+            layer.insertSublayer(ring, below: puckLayer)
         }
     }
 
@@ -85,6 +97,7 @@ final class GameView: UIView {
     /// 画面のリフレッシュレート（60/120Hz）に関係なく、ロジックは 1/60 秒刻みで進める
     fileprivate func tick(_ link: CADisplayLink) {
         let now = link.timestamp
+        self.now = now
         defer { lastTimestamp = now }
 
         guard let last = lastTimestamp else { return }
@@ -119,6 +132,10 @@ final class GameView: UIView {
             accumulator -= GameEngine.timeStep
             if !controller.isRunning { break }
         }
+        for impact in controller.takeImpacts() {
+            rings[nextRing] = (impact, now)
+            nextRing = (nextRing + 1) % rings.count
+        }
         render()
     }
 
@@ -137,6 +154,7 @@ final class GameView: UIView {
         puckLayer.opacity = puck.opacity
         place(puckLayer, at: current.puck, radius: GameEngine.puckRadius * puck.scale)
         renderTrail(history: frames.dropLast(), head: current)
+        renderRings()
         CATransaction.commit()
     }
 
@@ -179,6 +197,45 @@ final class GameView: UIView {
             trail.bounds = CGRect(x: 0, y: 0, width: r * 2, height: r * 2)
             trail.position = space.point(p)
             trail.cornerRadius = r
+        }
+    }
+
+    /// 衝突の輪。当たった場所から広がりながら細く薄くなる。中は当たった瞬間だけ淡く光る。
+    /// マレットで打ったときは大きく濃く、壁で跳ね返ったときは小さく控えめに。速いほど大きく濃く
+    private func renderRings() {
+        for (i, ring) in ringLayers.enumerated() {
+            guard let entry = rings[i] else {
+                ring.opacity = 0
+                continue
+            }
+            let impact = entry.impact
+            let duration = impact.isMalletHit ? 0.3 : 0.22
+            let k = CGFloat((now - entry.start) / duration)
+            guard k >= 0, k < 1 else {
+                rings[i] = nil
+                ring.opacity = 0
+                continue
+            }
+            let s = impact.strength
+            let eased = 1 - pow(1 - k, 3)
+            // 広がる大きさ（パックの半径の何倍まで）
+            let reach = impact.isMalletHit ? 2.8 + 1.8 * s : 1.6 + 0.8 * s
+            let r = space.length(GameEngine.puckRadius * (0.8 + (reach - 0.8) * eased))
+            let alpha = impact.isMalletHit ? 0.55 + 0.35 * s : 0.35 + 0.3 * s
+
+            let color: CGColor
+            switch impact.top {
+            case true?: color = Self.redTrail
+            case false?: color = Self.blueTrail
+            case nil: color = Self.neutralTrail
+            }
+            ring.bounds = CGRect(x: 0, y: 0, width: r * 2, height: r * 2)
+            ring.cornerRadius = r
+            ring.position = space.point(impact.point)
+            ring.borderColor = color
+            ring.borderWidth = space.length(Board.unit * (0.6 + 2.6 * (1 - k)))
+            ring.backgroundColor = color.copy(alpha: 0.35 * max(0, 1 - 3 * k))
+            ring.opacity = Float(alpha * (1 - k))
         }
     }
 

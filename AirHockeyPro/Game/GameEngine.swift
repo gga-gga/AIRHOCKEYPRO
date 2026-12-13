@@ -97,6 +97,8 @@ final class GameEngine {
 
     /// このフレームでパックが壁（ゴールの外の上下の壁・丸い角も）に当たったか
     private var wallTouchedInStep = false
+    /// このフレームでパックが壁に当たった場所（壁の上の点。衝突の輪を出す位置）
+    private var wallHitPoint = CGPoint.zero
     /// 前のフレームで壁に当たっていたか（マレットで壁に押しつけている間は音を鳴らし直さない）
     private var wallWasTouching = false
     /// 壁の音を次に鳴らせるまでのフレーム数
@@ -110,11 +112,11 @@ final class GameEngine {
 
     // MARK: - イベント
 
-    /// パックが壁で跳ね返った。1 フレームに 1 回まで、壁に当たり始めたときだけ知らせる
+    /// パックが壁で跳ね返った（当たった場所, パックの速さ）。1 フレームに 1 回まで、壁に当たり始めたときだけ知らせる
     /// （マレットで壁に押しつけて当たり続けても連打しない）
-    var onWallBounce: (() -> Void)?
-    /// マレットがパックを打った（打ち返した速さ, 打ったマレットの半径）
-    var onMalletHit: ((_ speed: CGFloat, _ malletRadius: CGFloat) -> Void)?
+    var onWallBounce: ((_ point: CGPoint, _ speed: CGFloat) -> Void)?
+    /// マレットがパックを打った（打ち返した速さ, 打ったマレットの半径, 当たった場所, 上（赤）のマレットなら true）
+    var onMalletHit: ((_ speed: CGFloat, _ malletRadius: CGFloat, _ point: CGPoint, _ top: Bool) -> Void)?
     /// ゴールが決まった。パックは止まるので、演出のあと serve() で再開する。
     /// topGoal は上のゴール（赤側）に入ったとき true ＝ プレイヤー2 の得点。試合が決まったかは isOver
     var onGoal: ((_ score1: Int, _ score2: Int, _ topGoal: Bool) -> Void)?
@@ -221,8 +223,8 @@ final class GameEngine {
         let substeps = max(1, Int((speed / Self.puckRadius).rounded(.up)))
         var redTouching = false
         var blueTouching = false
-        /// このフレームで触れ始めたマレットの半径（音の鳴らし分けに使う）
-        var hitRadius: CGFloat?
+        /// このフレームで触れ始めたマレット（半径は音の鳴らし分け、場所は衝突の輪に使う）
+        var hit: (radius: CGFloat, point: CGPoint, top: Bool)?
         wallTouchedInStep = false
 
         for _ in 0..<substeps {
@@ -237,12 +239,12 @@ final class GameEngine {
             }
 
             if collide(with: red, fallbackAngle: .pi / 2) {
-                if !redTouching && !redWasTouching { hitRadius = red.radius }
+                if !redTouching && !redWasTouching { hit = (red.radius, contactPoint(with: red), true) }
                 redTouching = true
                 lastHitTop = true
             }
             if collide(with: blue, fallbackAngle: -.pi / 2) {
-                if !blueTouching && !blueWasTouching { hitRadius = blue.radius }
+                if !blueTouching && !blueWasTouching { hit = (blue.radius, contactPoint(with: blue), false) }
                 blueTouching = true
                 lastHitTop = false
             }
@@ -254,13 +256,13 @@ final class GameEngine {
         }
         if wallTouchedInStep && !wallWasTouching && wallSoundCooldown == 0 {
             wallSoundCooldown = Self.wallSoundInterval
-            onWallBounce?()
+            onWallBounce?(wallHitPoint, hypot(velocity.dx, velocity.dy))
         }
         wallWasTouching = wallTouchedInStep
 
-        // 触れ始めた瞬間だけ知らせる（音・画面の揺れ）
-        if let radius = hitRadius {
-            onMalletHit?(hypot(velocity.dx, velocity.dy), radius)
+        // 触れ始めた瞬間だけ知らせる（音・画面の揺れ・衝突の輪）
+        if let hit {
+            onMalletHit?(hypot(velocity.dx, velocity.dy), hit.radius, hit.point, hit.top)
         }
         redWasTouching = redTouching
         blueWasTouching = blueTouching
@@ -333,11 +335,11 @@ final class GameEngine {
         if puck.x - r < Board.wallLeft {
             puck.x = Board.wallLeft + r
             velocity.dx = abs(velocity.dx)
-            wallTouchedInStep = true
+            touchWall(at: CGPoint(x: Board.wallLeft, y: puck.y))
         } else if puck.x + r > Board.wallRight {
             puck.x = Board.wallRight - r
             velocity.dx = -abs(velocity.dx)
-            wallTouchedInStep = true
+            touchWall(at: CGPoint(x: Board.wallRight, y: puck.y))
         }
 
         // 丸い角（ゴールの幅にはかからない）：角の内側へ戻し、壁の向きに対して鏡のように跳ね返す
@@ -348,7 +350,8 @@ final class GameEngine {
                 velocity.dx -= 2 * outward * o.normal.dx
                 velocity.dy -= 2 * outward * o.normal.dy
             }
-            wallTouchedInStep = true
+            // normal は壁の外向き：パックの中心から半径ぶん外が壁に触れている点
+            touchWall(at: CGPoint(x: puck.x + o.normal.dx * r, y: puck.y + o.normal.dy * r))
             return false
         }
 
@@ -387,8 +390,20 @@ final class GameEngine {
             puck.y = Board.wallBottom - r
             velocity.dy = -abs(velocity.dy)
         }
-        wallTouchedInStep = true
+        touchWall(at: CGPoint(x: puck.x, y: top ? Board.wallTop : Board.wallBottom))
         return false
+    }
+
+    private func touchWall(at point: CGPoint) {
+        wallTouchedInStep = true
+        wallHitPoint = point
+    }
+
+    /// 押し出したあとのパックとマレットが触れている点（マレットの縁の上）
+    private func contactPoint(with m: Mallet) -> CGPoint {
+        let k = m.radius / (m.radius + Self.puckRadius)
+        return CGPoint(x: m.position.x + (puck.x - m.position.x) * k,
+                       y: m.position.y + (puck.y - m.position.y) * k)
     }
 
     /// マレットとパックの当たり判定。小さいマレットほど速く打ち返す
