@@ -3,7 +3,7 @@ import SwiftUI
 // 対戦画面の表示部品（得点・名前・中断ボタン）。寸法は盤面座標（900 x 1300）。
 
 // MARK: - 得点表示（左側の縦長カプセル。上が赤＝プレイヤー1、下が青＝プレイヤー2）
-// 赤と青の間に、時間制なら残り時間（COUNTDOWN）、先取点の試合なら何点先取か（POINT）を出す。
+// 赤と青の間に、時間制なら残り時間（COUNTDOWN）、先取点の試合なら何点先取か（POINTS）を出す。
 //
 // 本物の電光の得点板のように動かす：
 // - 得点が入ると、セグメントが一瞬ばらばらに点き → 新しい数字が 3 回点滅し、カプセルが弾んで光が引く
@@ -45,7 +45,7 @@ struct ScoreBoard: View {
     static let size = CGSize(width: 113, height: 543)
     private static let padding: CGFloat = 11
     private static let spacing: CGFloat = 15
-    /// 情報欄の白い枠の幅と、ラベル（POINT など）の欄の幅
+    /// 情報欄の白い枠の幅と、ラベル（POINTS など）の欄の幅
     private static let boxWidth: CGFloat = 62
     private static let labelWidth: CGFloat = size.width - padding * 2 - boxWidth
 
@@ -145,7 +145,7 @@ struct ScoreBoard: View {
 
     private var label: String {
         switch info {
-        case .points: return "POINT"
+        case .points: return "POINTS"
         case .countdown(_, let overtime): return overtime ? "OVERTIME" : "COUNTDOWN"
         }
     }

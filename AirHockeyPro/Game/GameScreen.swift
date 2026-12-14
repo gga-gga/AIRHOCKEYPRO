@@ -71,7 +71,7 @@ struct GameScreen: View {
                 PlayBackground()
                     .frame(width: geo.size.width, height: geo.size.height)
 
-                // 台とマレット・パック（速いショットやゴールで揺れる）
+                // 台とマレット・パック（ゴールで揺れる）
                 ZStack {
                     GameTableView(showsTopPauseBase: !isCPUMatch)
                     GameViewRepresentable(controller: controller)

@@ -195,11 +195,6 @@ final class GameController: ObservableObject {
             self?.pendingImpacts.append(Impact(point: point, isMalletHit: true, top: top,
                                                strength: Self.impactStrength(speed)))
             if top == false { self?.onPracticeHit?(speed, radius) }
-            // 小さいマレットでの速いショット（普段の大きさで打った速さより上）だけ揺らす
-            let strength = (speed - 20 * Board.unit) / (5 * Board.unit)
-            if strength > 0.1 {
-                self?.shake(min(strength, 1))
-            }
         }
         engine.onGoal = { [weak self] s1, s2, topGoal in
             guard let self else { return }
