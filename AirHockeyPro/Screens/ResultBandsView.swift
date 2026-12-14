@@ -314,7 +314,7 @@ struct ResultBandsView: View {
                 let pulseTime = t - 1.8
                 if pulseTime > 0 && t < Self.calmTime {
                     let p = pulseTime.truncatingRemainder(dividingBy: 1.6) / 1.6
-                    let r = Self.homeDiameter / 2 + 6 + 30 * p
+                    let r: CGFloat = Self.homeDiameter / 2 + 6 + 30 * CGFloat(p)
                     Circle().stroke(.white, lineWidth: space.length(4))
                         .frame(width: space.length(r * 2), height: space.length(r * 2))
                         .opacity(0.5 * (1 - p))
@@ -504,7 +504,7 @@ extension ResultBandsView {
                 let pulseTime = t - 1.8
                 if pulseTime > 0 && t < Self.calmTime {
                     let p = pulseTime.truncatingRemainder(dividingBy: 1.6) / 1.6
-                    let r = CPULayout.homeDiameter / 2 + 6 + 30 * p
+                    let r: CGFloat = CPULayout.homeDiameter / 2 + 6 + 30 * CGFloat(p)
                     Circle().stroke(.white, lineWidth: space.length(4))
                         .frame(width: space.length(r * 2), height: space.length(r * 2))
                         .opacity(0.5 * (1 - p))
