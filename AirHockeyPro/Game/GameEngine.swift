@@ -112,6 +112,11 @@ final class GameEngine {
     /// CPU 対戦のときは上側（赤）を CPU が動かす。nil なら 2 人対戦
     private var cpu: CPUPlayer?
     var isCPUMatch: Bool { cpu != nil }
+    /// false なら上（赤）のマレットはいない（チュートリアル。盤の外に置いたまま動かさず、パックにも当たらない）
+    private(set) var hasOpponent = true
+
+    /// 盤の外（画面に映らない場所）。チュートリアルで使わないマレット・パックを置いておく
+    static let offBoard = CGPoint(x: Board.center.x, y: -3000)
 
     // MARK: - イベント
 
@@ -153,8 +158,8 @@ final class GameEngine {
 
     func touchBegan(id: ObjectIdentifier, at p: CGPoint) {
         if p.y < Board.midY - Board.inactiveZone {
-            // CPU 対戦では上側は CPU が動かすので指は無視
-            guard cpu == nil else { return }
+            // CPU 対戦では上側は CPU が動かすので指は無視（チュートリアルでは上側にマレットがない）
+            guard cpu == nil, hasOpponent else { return }
             assign(&player1, id: id, point: p)
         } else if p.y > Board.midY + Board.inactiveZone {
             assign(&player2, id: id, point: p)
@@ -209,7 +214,9 @@ final class GameEngine {
     func step(puckFrozen: Bool = false) {
         guard !isOver else { return }
 
-        if cpu != nil {
+        if !hasOpponent {
+            // チュートリアル：上のマレットは盤の外に置いたまま
+        } else if cpu != nil {
             red = cpu!.nextMove(mallet: red, puck: puck)
             keepInsideCorners(&red)
         } else {
@@ -221,7 +228,9 @@ final class GameEngine {
 
         if puckFrozen {
             // 止まっているパックにマレットを重ねて置き、再開の瞬間に好きな向きへ打ち出すことはできない
-            pushOffPuck(&red, fallbackDY: -1, minY: Board.wallTop, maxY: Board.midY - Board.inactiveZone)
+            if hasOpponent {
+                pushOffPuck(&red, fallbackDY: -1, minY: Board.wallTop, maxY: Board.midY - Board.inactiveZone)
+            }
             pushOffPuck(&blue, fallbackDY: 1, minY: Board.midY + Board.inactiveZone, maxY: Board.wallBottom)
             return
         }
@@ -249,7 +258,7 @@ final class GameEngine {
                 return
             }
 
-            if collide(with: red, fallbackAngle: .pi / 2) {
+            if hasOpponent && collide(with: red, fallbackAngle: .pi / 2) {
                 if !redTouching && !redWasTouching { hit = (red.radius, contactPoint(with: red), true) }
                 redTouching = true
                 lastHitTop = true
@@ -457,6 +466,49 @@ final class GameEngine {
         wallSoundCooldown = 0
         recentFrames.removeAll()   // 中央へ瞬間移動した軌跡を描かないように
     }
+
+    // MARK: - チュートリアル
+
+    /// 上（赤）のマレットをなくす（盤の外に置いて、動かさず当たらない）
+    func removeOpponent() {
+        hasOpponent = false
+        red.position = Self.offBoard
+        player1 = Control()
+    }
+
+    /// パックを置いて動かす。velocity がゼロなら、マレットで打たれるまでその場で止まっている
+    func placePuck(at point: CGPoint, velocity v: CGVector) {
+        puck = point
+        velocity = v
+        isPuckMoving = true
+        lastHitTop = nil
+        wallWasTouching = false
+        wallSoundCooldown = 0
+        recentFrames.removeAll()   // 前の場所から瞬間移動した軌跡を描かないように
+    }
+
+    /// パックを盤の外へ片づける（止める）
+    func removePuck() {
+        isPuckMoving = false
+        velocity = .zero
+        puck = Self.offBoard
+        recentFrames.removeAll()
+    }
+
+    /// 得点を 0 に戻す（チュートリアルでは何度ゴールしても試合が終わらないように）
+    func clearScores() {
+        score1 = 0
+        score2 = 0
+        isOver = false
+    }
+
+    /// 下（青）の人がいま置いている指の本数（0〜2）
+    var bottomFingerCount: Int {
+        (player2.first == nil ? 0 : 1) + (player2.second == nil ? 0 : 1)
+    }
+
+    /// パックが動いているか（止めて置いてあるだけのときも true）
+    var isPuckInPlay: Bool { isPuckMoving }
 
     // MARK: - Utility
 

@@ -73,9 +73,17 @@ final class GameController: ObservableObject {
     @Published private(set) var shakeStrength: CGFloat = 0
 
     let engine: GameEngine
+    /// チュートリアルの練習（相手のマレットはなく、ゴールしても得点・GOAL! の演出・試合の終わりはない）
+    let isPractice: Bool
 
     /// 試合終了時に呼ばれる（スコア1, スコア2）
     var onFinish: ((Int, Int) -> Void)?
+    /// 練習でゴールに入った（上のゴールなら true）。パックは止まるので、次のパックはチュートリアルが置く
+    var onPracticeGoal: ((_ topGoal: Bool) -> Void)?
+    /// 練習でマレットがパックを打った（打ち返した速さ, マレットの半径）
+    var onPracticeHit: ((_ speed: CGFloat, _ malletRadius: CGFloat) -> Void)?
+    /// 1 フレーム進めたあとに呼ぶ（チュートリアルができたかを見る）
+    var onStep: (() -> Void)?
 
     /// パックが壁・マレットに当たった瞬間（GameView が受け取って、当たった場所に輪を出す）
     struct Impact {
@@ -165,9 +173,14 @@ final class GameController: ObservableObject {
     /// 中断から再開する 3・2・1 を数えている（パックと時計は止まったまま、マレットだけ動かせる）
     var isResuming: Bool { resumeClock.elapsed != nil }
 
-    init(cpu: CPUDifficulty? = nil, rules: MatchRules = MatchRules()) {
+    init(cpu: CPUDifficulty? = nil, rules: MatchRules = MatchRules(), practice: Bool = false) {
         engine = GameEngine(cpu: cpu, rules: rules)
+        isPractice = practice
         remainingSeconds = engine.remainingSeconds
+        if practice {
+            engine.removeOpponent()
+            engine.removePuck()
+        }
 
         engine.onWallBounce = { [weak self] point, speed in
             SoundPlayer.shared.play(.wallBounce)
@@ -181,6 +194,7 @@ final class GameController: ObservableObject {
             SoundPlayer.shared.play(Self.hitSound(malletRadius: radius))
             self?.pendingImpacts.append(Impact(point: point, isMalletHit: true, top: top,
                                                strength: Self.impactStrength(speed)))
+            if top == false { self?.onPracticeHit?(speed, radius) }
             // 小さいマレットでの速いショット（普段の大きさで打った速さより上）だけ揺らす
             let strength = (speed - 20 * Board.unit) / (5 * Board.unit)
             if strength > 0.1 {
@@ -188,7 +202,15 @@ final class GameController: ObservableObject {
             }
         }
         engine.onGoal = { [weak self] s1, s2, topGoal in
-            self?.handleGoal(score1: s1, score2: s2, player1Scored: !topGoal)
+            guard let self else { return }
+            if self.isPractice {
+                SoundPlayer.shared.play(.point)
+                self.shake(0.4)
+                self.engine.clearScores()
+                self.onPracticeGoal?(topGoal)
+            } else {
+                self.handleGoal(score1: s1, score2: s2, player1Scored: !topGoal)
+            }
         }
         engine.onClockTick = { [weak self] seconds in
             self?.remainingSeconds = seconds
@@ -204,6 +226,13 @@ final class GameController: ObservableObject {
         engine.onTimeUp = { [weak self] in
             self?.handleTimeUp()
         }
+    }
+
+    /// 練習を始める（カウントダウンなし。パックはチュートリアルが置く）
+    func startPractice() {
+        guard phase == .ready, isPractice else { return }
+        phase = .playing
+        countdown.elapsed = nil
     }
 
     /// 画面が出たら呼ぶ：カウントダウンを始める
@@ -240,6 +269,7 @@ final class GameController: ObservableObject {
         if !isResuming {
             pauseIfReservationIsSafe()
         }
+        onStep?()
     }
 
     // MARK: - 中断
@@ -260,7 +290,7 @@ final class GameController: ObservableObject {
             SoundPlayer.shared.play(.button)
             return
         }
-        if !engine.isCPUMatch && phase == .playing && !isResuming && isPuckThreatening(side) {
+        if !engine.isCPUMatch && !isPractice && phase == .playing && !isResuming && isPuckThreatening(side) {
             setReserved(side, true)
             SoundPlayer.shared.play(.button)
             return
@@ -285,13 +315,13 @@ final class GameController: ObservableObject {
 
     /// 中断画面を閉じた。試合中なら、パックを止めたまま 3・2・1 を数えてから動かす（その間にマレットを置き直せる。
     /// 2 人とも同じだけ時間があるので、止めた人だけが得をしない）。
-    /// 試合開始のカウントダウン中・ゴールの演出中は、そのまま続きから
+    /// 試合開始のカウントダウン中・ゴールの演出中・チュートリアルの練習は、そのまま続きから
     func resume() {
         guard isPaused else { return }
         isPaused = false
         pausedBy = nil
         SoundPlayer.shared.play(.resume)
-        if phase == .playing {
+        if phase == .playing && !isPractice {
             resumeClock.puck = engine.snapshot.puck
             resumeClock.elapsed = -Self.resumeLeadIn
         } else {

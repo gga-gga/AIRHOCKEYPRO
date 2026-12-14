@@ -2,7 +2,8 @@ import SwiftUI
 
 /// 初期画面（HOME）。
 ///
-/// - 上から題名、右上の丸いボタンで履歴
+/// - 上から題名、右上の丸いボタンで履歴、左上の丸いボタンで遊び方（チュートリアル）。
+///   はじめて HOME に来たときだけ、遊び方の案内を 1 回出す
 /// - 赤い帯が左から、青い帯が右から斜めに差し込み、交わるところに VS（対戦カード画面と同じ並び）。
 ///   帯は画面の端まであるので名前の欄を広く取れ、長い名前は 2 行に折り返す。
 ///   赤がプレイヤー1（CPU 対戦では CPU の強さを選ぶ）、青がプレイヤー2。
@@ -14,10 +15,14 @@ struct MenuView: View {
     /// (プレイヤー1の名前, プレイヤー2の名前, CPU の強さ（2 人対戦なら nil）, ルール)
     let onStart: (_ player1: String, _ player2: String, _ cpu: CPUDifficulty?, _ rules: MatchRules) -> Void
     let onShowHistory: () -> Void
+    let onShowTutorial: () -> Void
 
     @State private var player1Name = ""
     @State private var player2Name = ""
     @State private var isRuleMenuOpen = false
+    /// はじめての人への遊び方の案内を出しているか
+    @State private var showsTutorialOffer = false
+    @AppStorage(TutorialStore.offeredKey) private var tutorialOffered = false
     /// モードを切り替えた時刻。変わった赤い帯に光を走らせる
     @State private var modeChangedAt = Date.distantPast
     @FocusState private var focusedField: Field?
@@ -74,6 +79,12 @@ struct MenuView: View {
             }
             .position(space.point(820, 80))
 
+            CircleIconButton(systemName: "questionmark", accessibilityLabel: "遊び方", space: space) {
+                focusedField = nil
+                onShowTutorial()
+            }
+            .position(space.point(80, 80))
+
             redSide(space)
             blueSide(space)
             VersusBadge(space: space)
@@ -100,10 +111,22 @@ struct MenuView: View {
             if isRuleMenuOpen {
                 ruleMenu(space)
             }
+            if showsTutorialOffer {
+                tutorialOffer(space)
+            }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: isCPUMode)
         .onChange(of: isCPUMode) { _, _ in modeChangedAt = .now }
-        .onAppear { BGMPlayer.shared.play(.menu) }   // 履歴から戻ったときは同じ曲が続く
+        .onAppear {
+            BGMPlayer.shared.play(.menu)   // 履歴から戻ったときは同じ曲が続く
+            // はじめて HOME に来たら、帯が抜けて HOME が見えてから遊び方を案内する（1 回だけ）
+            if !tutorialOffered {
+                tutorialOffered = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { showsTutorialOffer = true }
+                }
+            }
+        }
     }
 
     // MARK: - プレイヤーの帯
@@ -237,6 +260,27 @@ struct MenuView: View {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { isRuleMenuOpen = false }
     }
 
+    // MARK: - はじめての人への案内
+
+    @ViewBuilder
+    private func tutorialOffer(_ space: BoardSpace) -> some View {
+        Color.black.opacity(0.65)
+            .frame(width: space.container.width, height: space.container.height)
+            .contentShape(Rectangle())
+            .onTapGesture { closeTutorialOffer() }
+            .transition(.opacity)
+        TutorialOfferCard(space: space, onWatch: {
+            closeTutorialOffer()
+            onShowTutorial()
+        }, onLater: { closeTutorialOffer() })
+            .position(space.point(450, 650))
+            .transition(.opacity.combined(with: .scale(scale: 0.94)))
+    }
+
+    private func closeTutorialOffer() {
+        withAnimation(.easeOut(duration: 0.2)) { showsTutorialOffer = false }
+    }
+
     private func start() {
         BGMPlayer.shared.stop(fade: 0.3)
         let player2 = normalized(player2Name, fallback: "Player 2")
@@ -251,6 +295,51 @@ struct MenuView: View {
     private func normalized(_ name: String, fallback: String) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? fallback : trimmed
+    }
+}
+
+/// はじめての人への案内の札：遊び方を見るか、あとにするか
+private struct TutorialOfferCard: View {
+    let space: BoardSpace
+    let onWatch: () -> Void
+    let onLater: () -> Void
+
+    var body: some View {
+        VStack(spacing: space.length(22)) {
+            CenteredText(text: "WELCOME!", font: AppFont.teko(size: space.length(92), weight: 700), color: .white)
+                .fixedSize()
+            text("まずは練習してみよう！", size: 34, color: .white)
+            text("本物の台で、動かす・打つ・守るを\nひとつずつ体験できます",
+                 size: 22, color: Color(hex: 0xB5B5B5))
+                .frame(width: space.length(620))
+            BigCapsuleButton(title: "HOW TO PLAY", left: Palette.redDark, right: Palette.blueDark, space: space,
+                             action: onWatch)
+                .padding(.top, space.length(6))
+            Button(action: onLater) {
+                text("あとで", size: 24, color: .white)
+                    .frame(width: space.length(200), height: space.length(56))
+                    .background(Capsule().fill(Color(hex: 0x4A4A4A)))
+            }
+            .buttonStyle(PressScaleButtonStyle())
+        }
+        .padding(.vertical, space.length(40))
+        .frame(width: space.length(760))
+        .background(
+            ZStack {
+                RoundedRectangle(cornerRadius: space.length(44)).fill(.black)
+                    .shadow(color: .black.opacity(0.7), radius: space.length(18))
+                RoundedRectangle(cornerRadius: space.length(34)).fill(Color(hex: 0x262626))
+                    .padding(space.length(10))
+            }
+        )
+    }
+
+    private func text(_ string: String, size: CGFloat, color: Color) -> some View {
+        Text(string)
+            .font(Font(AppFont.japanese(size: space.length(size)) as CTFont))
+            .foregroundStyle(color)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

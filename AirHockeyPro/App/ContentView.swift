@@ -19,6 +19,7 @@ enum Screen: Equatable {
     case game(player1: String, player2: String, cpu: CPUDifficulty?, rules: MatchRules) // GameActivity
     case result(MatchResult)                    // ResultActivity
     case history                                // HistoryActivity
+    case tutorial                               // 遊び方（iOS 版で追加）
 }
 
 struct ContentView: View {
@@ -78,7 +79,8 @@ struct ContentView: View {
                             screen = .intro(player1: p1, player2: p2, cpu: cpu, rules: rules)
                         }
                     },
-                    onShowHistory: { switchWithCurtain(to: .history) }
+                    onShowHistory: { switchWithCurtain(to: .history) },
+                    onShowTutorial: { switchWithCurtain(to: .tutorial) }
                 )
 
             case let .intro(p1, p2, cpu, rules):
@@ -114,6 +116,9 @@ struct ContentView: View {
 
             case .history:
                 HistoryView(onBack: { switchWithCurtain(to: .menu) })
+
+            case .tutorial:
+                TutorialScreen(onExit: { switchWithCurtain(to: .menu) })
             }
         }
     }
