@@ -4,6 +4,10 @@ import Foundation
 /// チュートリアルの進行（iOS 版で追加）。実際の盤面（GameController の練習）で、やることを 1 つずつ出し、
 /// できたら次へ進める。相手のマレットはなく、パックはここが置く。
 ///
+/// 各ステップは「見る番」と「やる番」に分ける。見る番は手のお手本を決まった回数だけ見せ、その間は盤面に触れない
+/// （WATCH の札）。終わったら「YOUR TURN!」でやる番になり、指で操作できる。やる番で指を置かないまま
+/// しばらくたつと、ヒントとしてお手本をもう一度見せる（指を置くと消える）
+///
 /// 1. 動かす：2 本指を置くと真ん中にマレットが来る。目印の輪 3 つへ順に運ぶ
 /// 2. 大きさ：指を広げると大きく、狭めると小さく。いちばん大きく・いちばん小さくする
 /// 3. 打つ：止まっているパックを打って相手のゴールへ → 小さくして速い球で決める
@@ -28,7 +32,7 @@ final class TutorialController: ObservableObject {
     /// 大きさのステップで、いちばん大きく・小さくできたか
     @Published private(set) var reachedMax = false
     @Published private(set) var reachedMin = false
-    /// 動かすステップで、最後に輪に入った時刻（入った輪の印をはずませる）
+    /// 動かすステップで、最後にターゲットに入った時刻（入ったターゲットの印をはずませる）
     @Published private(set) var targetReachedAt: Date?
     /// 守るステップで、はじき返した回数
     @Published private(set) var saves = 0
@@ -40,6 +44,16 @@ final class TutorialController: ObservableObject {
     @Published private(set) var toast: (text: String, at: Date)?
     /// 下の人がいま指を置いているか（置いている間は手のお手本を消す）
     @Published private(set) var isTouching = false
+
+    /// 見る番（お手本を見せている）か、やる番か
+    enum Phase { case watch, play }
+    @Published private(set) var phase = Phase.watch
+    /// お手本を最初から動かす時刻（見る番の始まり・ヒントの始まり）
+    @Published private(set) var demoStartedAt = Date()
+    /// やる番で、ヒントとしてお手本を見せているか
+    @Published private(set) var showsHint = false
+    /// やる番になった時刻（「YOUR TURN!」を出す）
+    @Published private(set) var playStartedAt: Date?
 
     let game: GameController
 
@@ -54,7 +68,7 @@ final class TutorialController: ObservableObject {
 
     /// 動かすステップの目印の輪（盤面座標）
     static let targets = [CGPoint(x: 300, y: 940), CGPoint(x: 600, y: 800), CGPoint(x: 450, y: 960)]
-    /// 輪に入ったとみなす、マレットの中心からの距離
+    /// ターゲットに入ったとみなす、マレットの中心からの距離
     static let targetReach: CGFloat = 34
     /// 守るステップで何回はじき返せばよいか
     static let savesNeeded = 3
@@ -62,6 +76,24 @@ final class TutorialController: ObservableObject {
     static let smashRadius: CGFloat = 22 * Board.unit
     /// できてから次のステップへ移るまで
     static let clearHold = 1.3
+    /// 見る番でお手本を見せる回数
+    static let watchCycles = 2
+    /// やる番で指を置かないまま、この秒数たったらお手本をもう一度見せる
+    static let hintDelay = 5.0
+
+    /// お手本 1 回の長さ（秒）。お手本のないステップは nil
+    static func demoCycle(_ step: Step, smash: Bool) -> Double? {
+        switch step {
+        case .resize: return 3.2
+        case .shoot: return smash ? 3.6 : 3.2
+        case .pause: return 2.4
+        case .move, .defend: return 2.8
+        case .rules, .finish: return nil
+        }
+    }
+
+    /// やる番で、最後に指を置いていた時刻（ヒントを出すまでの時間を測る）
+    private var idleSince = Date()
 
     /// 打ってからこの秒数たってもゴールに入らなければ、パックを置き直す
     private static let shotTimeout = 7.0
@@ -100,12 +132,33 @@ final class TutorialController: ObservableObject {
         hitTag = nil
         shotStartedAt = nil
         game.engine.removePuck()
+        if next == .shoot { placeShotPuck() }
+        beginWatch()
+    }
 
-        switch next {
-        case .shoot: placeShotPuck()
-        case .defend: launchDefendPuck(after: 0.6)
-        default: break
+    /// 見る番：お手本を見せる間は盤面に触れない。お手本のないステップはすぐやる番
+    private func beginWatch() {
+        showsHint = false
+        playStartedAt = nil
+        guard Self.demoCycle(step, smash: isSmashStage) != nil else {
+            phase = .play
+            game.engine.setTouchLocked(false)
+            return
         }
+        phase = .watch
+        demoStartedAt = Date()
+        game.engine.setTouchLocked(true)
+    }
+
+    /// やる番：指で操作できるようにする
+    private func beginPlay() {
+        phase = .play
+        playStartedAt = Date()
+        idleSince = Date()
+        showsHint = false
+        game.engine.setTouchLocked(false)
+        SoundPlayer.shared.play(.resultScore)
+        if step == .defend { launchDefendPuck(after: 0.5) }
     }
 
     /// できた。印を出して、少しあとに次へ
@@ -145,6 +198,24 @@ final class TutorialController: ObservableObject {
         let touching = engine.bottomFingerCount > 0
         if touching != isTouching { isTouching = touching }
         guard clearedAt == nil else { return }
+
+        // 見る番：決まった回数お手本を見せたら、やる番へ
+        if phase == .watch {
+            if let cycle = Self.demoCycle(step, smash: isSmashStage),
+               Date().timeIntervalSince(demoStartedAt) >= cycle * Double(isSmashStage ? 1 : Self.watchCycles) {
+                beginPlay()
+            }
+            return
+        }
+        // やる番：指を置かないまましばらくたったら、ヒントとしてお手本をもう一度
+        if touching || game.isPaused {
+            idleSince = Date()
+            if showsHint { showsHint = false }
+        } else if !showsHint, Self.demoCycle(step, smash: isSmashStage) != nil,
+                  Date().timeIntervalSince(idleSince) > Self.hintDelay {
+            showsHint = true
+            demoStartedAt = Date()
+        }
 
         let mallet = engine.snapshot.blue
         switch step {
@@ -249,7 +320,11 @@ final class TutorialController: ObservableObject {
                 say("ゴール！ 次は速い球で")
                 SoundPlayer.shared.play(.resultScore)
                 isSmashStage = true
-                placeShotPuck(after: 0.9)
+                // 速い球の打ち方は、パックを置き直してからもう一度見る番から（お手本は 1 回）
+                schedule(after: 0.9) { [weak self] in
+                    self?.placeShotPuck()
+                    self?.beginWatch()
+                }
             } else if lastHitRadius <= Self.smashRadius {
                 clear()
             } else {

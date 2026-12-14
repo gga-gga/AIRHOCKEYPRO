@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// チュートリアルの画面（iOS 版で追加）。対戦画面と同じ台・マレット・パックの上に、
 /// 上の端にやることの札、盤面に目印の輪・手のお手本・大きさのメーター、できたら CLEAR の印を重ねる。
@@ -24,12 +25,15 @@ private struct TutorialBoard: View {
     let onExit: () -> Void
 
     @Environment(\.scenePhase) private var scenePhase
-    /// 手のお手本を最初から動かす時刻（ステップが変わったとき・指を離したとき）
-    @State private var demoStart = Date()
 
     private var step: TutorialController.Step { tutorial.step }
     /// 札（ルール・終わり）を出していて、盤面を触らせないとき
     private var showsCard: Bool { step == .rules || step == .finish }
+    /// 手のお手本を見せるとき：見る番と、やる番のヒント（指を置いている間・できたあと・中断中は消す）
+    private var showsDemo: Bool {
+        (tutorial.phase == .watch || tutorial.showsHint) && !tutorial.isTouching
+            && tutorial.clearedAt == nil && !game.isPaused && !showsCard
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -66,11 +70,24 @@ private struct TutorialBoard: View {
                     HitTagView(tag: tutorial.hitTag, space: space)
                 }
 
-                // 手のお手本（指を置いている間・できたあとは消す）
+                // 手のお手本
                 TutorialHands(step: step, smash: tutorial.isSmashStage, targetIndex: tutorial.targetIndex,
-                              engine: game.engine, start: demoStart, space: space)
-                    .opacity(tutorial.isTouching || tutorial.clearedAt != nil || game.isPaused || showsCard ? 0 : 1)
-                    .animation(.easeOut(duration: 0.2), value: tutorial.isTouching)
+                              engine: game.engine, start: tutorial.demoStartedAt, space: space)
+                    .opacity(showsDemo ? 1 : 0)
+                    .animation(.easeOut(duration: 0.2), value: showsDemo)
+
+                // 見る番の WATCH・やる番のヒントの札（盤面の上の陣地）
+                if showsDemo, let cycle = TutorialController.demoCycle(step, smash: tutorial.isSmashStage) {
+                    WatchBanner(hint: tutorial.phase == .play, startedAt: tutorial.demoStartedAt,
+                                duration: cycle * Double(tutorial.isSmashStage ? 1 : TutorialController.watchCycles),
+                                space: space)
+                        .position(space.point(Board.center.x, 330))
+                        .transition(.opacity)
+                }
+                if let playStartedAt = tutorial.playStartedAt, tutorial.clearedAt == nil {
+                    YourTurnBanner(at: playStartedAt, space: space)
+                        .position(space.point(Board.center.x, Board.midY - 110))
+                }
 
                 ToastView(toast: tutorial.toast, space: space)
                     .position(space.point(Board.center.x, Board.midY))
@@ -81,11 +98,8 @@ private struct TutorialBoard: View {
                 }
 
                 PauseCircleButton(space: space, color: Palette.blueDark,
-                                  isEnabled: !game.isPaused && !showsCard) { game.pause(by: .bottom) }
+                                  isEnabled: !game.isPaused && !showsCard && tutorial.phase == .play) { game.pause(by: .bottom) }
                     .position(space.point(PauseButtonPosition.bottom))
-
-                GuideCard(tutorial: tutorial, game: game, space: space, onSkip: onExit)
-                    .position(space.point(450, 132))
 
                 if game.isPaused {
                     Color(hex: 0x0A0A0A).opacity(0.72)
@@ -103,21 +117,21 @@ private struct TutorialBoard: View {
                     FinishCard(space: space, onHome: onExit, onAgain: { tutorial.restart() })
                         .position(space.point(Board.center.x, Board.midY))
                 }
+
+                // 上の札は暗い幕より前に置く（ルール・中断・終わりの札を出しているときも、いまのステップが見えるように）
+                GuideCard(tutorial: tutorial, game: game, space: space, onSkip: onExit)
+                    .position(space.point(450, 132))
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
         .ignoresSafeArea()
         .defersSystemGestures(on: .all)
         .persistentSystemOverlays(.hidden)
-        .onChange(of: tutorial.isTouching) { _, touching in
-            if !touching { demoStart = Date() }
-        }
-        .onChange(of: tutorial.isSmashStage) { _, _ in demoStart = Date() }
+        .animation(.easeOut(duration: 0.2), value: showsDemo)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { game.pause() }
         }
         .onChange(of: step) { _, next in
-            demoStart = Date()
             if next == .finish { UserDefaults.standard.set(true, forKey: TutorialStore.completedKey) }
         }
     }
@@ -175,7 +189,7 @@ private struct GuideCard: View {
 
     private var line: String {
         switch tutorial.step {
-        case .move: return "2 本指を置いて、\nマレットを光る輪へ運ぼう"
+        case .move: return "2 本指を置いて、\nマレットをターゲットへ運ぼう"
         case .resize: return "指の間を広げると大きく、\n狭めると小さくなる"
         case .shoot:
             return tutorial.isSmashStage
@@ -184,7 +198,7 @@ private struct GuideCard: View {
         case .defend: return "大きくすると守りやすい。\n向かってくるパックをはじき返そう"
         case .pause: return "左下の中断ボタンを長押しして、\n試合を止めよう"
         case .rules: return "勝ち方とルールを確かめよう"
-        case .finish: return "おつかれさま！"
+        case .finish: return ""
         }
     }
 
@@ -196,7 +210,7 @@ private struct GuideCard: View {
         switch tutorial.step {
         case .move:
             let i0 = tutorial.targetIndex
-            return make(["輪 1", "輪 2", "輪 3"]) { $0 < i0 ? .done : $0 == i0 ? .current : .pending }
+            return make(["TARGET 1", "TARGET 2", "TARGET 3"]) { $0 < i0 ? .done : $0 == i0 ? .current : .pending }
         case .resize:
             let done = [tutorial.reachedMax, tutorial.reachedMin]
             return make(["いちばん大きく", "いちばん小さく"]) { done[$0] ? .done : .current }
@@ -259,15 +273,18 @@ private struct GuideCard: View {
             .position(x: space.length(270 + 280), y: space.length(145))
             .animation(.spring(response: 0.3, dampingFraction: 0.6), value: chips.map(\.state))
 
-            // 右上：SKIP
-            Button(action: onSkip) {
-                CenteredText(text: "SKIP", font: AppFont.teko(size: space.length(30), weight: 600), color: .white)
-                    .frame(width: space.length(96), height: space.length(44))
-                    .background(Capsule().fill(Color(hex: 0x4A4A4A)))
+            // 右上：SKIP（終わりの札を出しているときはもう要らないので出さない）
+            if tutorial.step != .finish {
+                Button(action: onSkip) {
+                    CenteredText(text: "SKIP", font: AppFont.teko(size: space.length(28), weight: 600), color: .white)
+                        .frame(width: space.length(88), height: space.length(40))
+                        .background(Capsule().fill(Color(hex: 0x4A4A4A)))
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                // 札の内側（縁 8・角の丸み 28）に収まるように、右上の角から離す
+                .position(x: space.length(w - 100), y: space.length(41))
+                .accessibilityLabel("チュートリアルをやめる")
             }
-            .buttonStyle(PressScaleButtonStyle())
-            .position(x: space.length(w - 74), y: space.length(44))
-            .accessibilityLabel("チュートリアルをやめる")
 
             // 下：進み具合（6 つの区切り）
             HStack(spacing: space.length(8)) {
@@ -309,11 +326,18 @@ private struct ChipView: View {
             }
             .frame(width: space.length(30), height: space.length(30))
 
-            Text(chip.label)
-                .font(Font(AppFont.japanese(size: space.length(20)) as CTFont))
-                .foregroundStyle(chip.state == .pending ? Color(hex: 0x7A7A7A) : .white)
-                .lineLimit(1)
-                .fixedSize()
+            // 英字だけの札（TARGET 1 など）は細身の Teko で、3 つ並べても札からはみ出さないように
+            let labelColor = chip.state == .pending ? Color(hex: 0x7A7A7A) : .white
+            if chip.label.allSatisfy(\.isASCII) {
+                CenteredText(text: chip.label, font: AppFont.teko(size: space.length(27), weight: 600), color: labelColor)
+                    .fixedSize()
+            } else {
+                Text(chip.label)
+                    .font(Font(AppFont.japanese(size: space.length(20)) as CTFont))
+                    .foregroundStyle(labelColor)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
         }
         .padding(.leading, space.length(8))
         .padding(.trailing, space.length(16))
@@ -330,7 +354,7 @@ private struct ChipView: View {
 private struct TargetRings: View {
     let index: Int
     let cleared: Bool
-    /// 最後に輪に入った時刻
+    /// 最後にターゲットに入った時刻
     let reachedAt: Date?
     let space: BoardSpace
 
@@ -499,7 +523,7 @@ private struct LimitRing: View {
 
 // MARK: - 手のお手本
 
-/// 上から見た右手で、そのステップの指の動きを見せる。マレットの影も一緒に動かす
+/// 上から見た右手のイラストで、そのステップの指の動きを見せる。マレットの影も一緒に動かす
 private struct TutorialHands: View {
     let step: TutorialController.Step
     let smash: Bool
@@ -510,14 +534,7 @@ private struct TutorialHands: View {
     let space: BoardSpace
 
     /// 1 回のお手本の長さ
-    private var cycle: Double {
-        switch step {
-        case .resize: return 3.2
-        case .shoot: return smash ? 3.6 : 3.2
-        case .pause: return 2.4
-        default: return 2.8
-        }
-    }
+    private var cycle: Double { TutorialController.demoCycle(step, smash: smash) ?? 2.8 }
 
     private struct Pose {
         /// 指先（盤面座標）。1 本か 2 本
@@ -655,143 +672,91 @@ private struct TutorialHands: View {
     }
 }
 
-/// 上から見た右手（手のひらを下にして台に置いた形）のイラスト。肌色の面に濃い茶色の縁、爪と関節のしわ。
-/// 指先の位置から手の形を組み立てる：2 本なら左が人差し指・右が中指（間隔が変わると指の開きが変わる）、
-/// 1 本なら人差し指だけを伸ばし、ほかは握る。触れていないときは少し浮かせて、影を大きく離す
+/// 上から見た右手のイラスト（画像生成 AI で描いた絵を切り分けたもの。Resources/Images の hand_*.png）。
+/// 2 本指は手のひら・人差し指・中指の 3 枚を重ね、指先の間隔に合わせて 2 本の指を付け根で外・内へ回す
+/// （手全体は、2 本の指先を結ぶ向きに合わせて回す）。1 本指は人差し指だけ伸ばした 1 枚。
+/// 触れていないときは少し大きく浮かせ、影を右下へ離す
 private enum HandArt {
-    static let skin = Color(hex: 0xF5CDA8)
-    static let shade = Color(hex: 0xDDA781)
-    static let outline = Color(hex: 0x6B412E)
-    static let nail = Color(hex: 0xFCEBDD)
+    private static func load(_ name: String) -> UIImage? {
+        Bundle.main.path(forResource: name, ofType: "png").flatMap { UIImage(contentsOfFile: $0) }
+    }
+    static let base = load("hand_v_base")
+    static let index = load("hand_v_index")
+    static let middle = load("hand_v_middle")
+    static let one = load("hand_one")
 
-    /// 指の付け根から指先までの長さ（手の中の単位）
-    static let fingerLength: CGFloat = 128
-    /// 手の大きさ（手の中の単位 → 盤面の単位。指先の位置はそのままに、手の形だけを縮める）
-    static let scale: CGFloat = 0.72
+    /// 絵の大きさ（4 枚とも同じ。ピクセル）
+    static let size = CGSize(width: 525, height: 780)
+    // 絵の中の位置（ピクセル）：指先は爪の真ん中、回す中心は指の付け根
+    static let indexTip = CGPoint(x: 138, y: 72)
+    static let middleTip = CGPoint(x: 361, y: 58)
+    static let indexPivot = CGPoint(x: 182, y: 350)
+    static let middlePivot = CGPoint(x: 298, y: 342)
+    static let oneTip = CGPoint(x: 196, y: 58)
+    /// 絵の 1 ピクセルが盤面のいくつか（ふつうの大きさのマレットの指先の間隔 72 が、絵の指先の間隔 223 になる）
+    static let unitsPerPixel: CGFloat = 0.322
+    /// 1 本指の手の傾き（反時計回り。手首が右下へ）
+    static let oneAngle: CGFloat = -12 * .pi / 180
 
-    private struct Finger {
-        let base: CGPoint
-        let tip: CGPoint
-        let width: CGFloat
+    private static func rotate(_ p: CGPoint, around c: CGPoint, by angle: CGFloat) -> CGPoint {
+        let dx = p.x - c.x, dy = p.y - c.y
+        return CGPoint(x: c.x + dx * cos(angle) - dy * sin(angle), y: c.y + dx * sin(angle) + dy * cos(angle))
     }
 
-    static func draw(tips: [CGPoint], pressed: Bool, alpha: Double, space: BoardSpace, in context: inout GraphicsContext) {
-        guard let first = tips.first else { return }
+    /// 2 本の指を外へ turn（ラジアン）回したときの指先
+    private static func tips(turn: CGFloat) -> (CGPoint, CGPoint) {
+        (rotate(indexTip, around: indexPivot, by: -turn), rotate(middleTip, around: middlePivot, by: turn))
+    }
 
-        // 手の向き：x は人差し指から中指へ、y は手首の側（盤面の下・少し右）
-        let mid: CGPoint, ux: CGVector, spread: CGFloat
-        if tips.count >= 2 {
-            let a = tips[0], b = tips[1]
-            mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
-            let d = max(hypot(b.x - a.x, b.y - a.y), 1)
-            ux = CGVector(dx: (b.x - a.x) / d, dy: (b.y - a.y) / d)
-            spread = d / 2 / scale
-        } else {
-            mid = first
-            let angle = -18 * CGFloat.pi / 180
-            ux = CGVector(dx: cos(angle), dy: sin(angle))
-            spread = 0
+    /// 指先の間隔（ピクセル）がこの長さになる、指の回し具合（二分法）
+    private static func turn(forDistance distance: CGFloat) -> CGFloat {
+        var lo: CGFloat = -0.35, hi: CGFloat = 0.75
+        for _ in 0..<24 {
+            let m = (lo + hi) / 2
+            let (a, b) = tips(turn: m)
+            if hypot(b.x - a.x, b.y - a.y) < distance { lo = m } else { hi = m }
         }
-        let vy = CGVector(dx: -ux.dy, dy: ux.dx)
+        return (lo + hi) / 2
+    }
 
-        // 手の中の座標（指先の真ん中が原点）→ 画面の座標。浮かせているときは少し大きく
-        let origin = space.point(0, 0), s = space.length(1) * (pressed ? 1 : 1.05) * scale
-        let toScreen = CGAffineTransform(a: s * ux.dx, b: s * ux.dy, c: s * vy.dx, d: s * vy.dy,
-                                         tx: origin.x + space.length(1) * mid.x, ty: origin.y + space.length(1) * mid.y)
-
-        func capsule(_ a: CGPoint, _ b: CGPoint, _ w: CGFloat) -> Path {
-            Path { p in p.move(to: a); p.addLine(to: b) }
-                .strokedPath(StrokeStyle(lineWidth: w, lineCap: .round))
-                .applying(toScreen)
-        }
-        func ellipse(_ c: CGPoint, _ rx: CGFloat, _ ry: CGFloat, angle: CGFloat = 0) -> Path {
-            Path(ellipseIn: CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2))
-                .applying(CGAffineTransform(rotationAngle: angle).concatenating(CGAffineTransform(translationX: c.x, y: c.y)))
-                .applying(toScreen)
-        }
-        func line(_ a: CGPoint, _ b: CGPoint) -> Path {
-            Path { p in p.move(to: a); p.addLine(to: b) }.applying(toScreen)
-        }
-
-        // 形：伸ばした指・握った指・親指・手のひら
-        let extended: [Finger], curled: [Finger], thumb: Finger, palmCenter: CGPoint
-        if tips.count >= 2 {
-            let k: CGFloat = 22
-            let h = sqrt(max(fingerLength * fingerLength - (spread - k) * (spread - k), 60 * 60))
-            extended = [Finger(base: CGPoint(x: -k, y: h), tip: CGPoint(x: -spread, y: 0), width: 29),
-                        Finger(base: CGPoint(x: k, y: h - 4), tip: CGPoint(x: spread, y: 0), width: 31)]
-            curled = [Finger(base: CGPoint(x: 60, y: h + 30), tip: CGPoint(x: 63, y: h + 2), width: 29),
-                      Finger(base: CGPoint(x: 88, y: h + 48), tip: CGPoint(x: 92, y: h + 24), width: 25)]
-            thumb = Finger(base: CGPoint(x: -34, y: h + 92), tip: CGPoint(x: -64, y: h + 40), width: 30)
-            palmCenter = CGPoint(x: 16, y: h + 62)
-        } else {
-            let h = fingerLength
-            extended = [Finger(base: CGPoint(x: 0, y: h), tip: .zero, width: 30)]
-            curled = [Finger(base: CGPoint(x: 34, y: h + 20), tip: CGPoint(x: 36, y: h - 8), width: 30),
-                      Finger(base: CGPoint(x: 62, y: h + 30), tip: CGPoint(x: 65, y: h + 4), width: 29),
-                      Finger(base: CGPoint(x: 88, y: h + 48), tip: CGPoint(x: 92, y: h + 24), width: 25)]
-            thumb = Finger(base: CGPoint(x: -20, y: h + 92), tip: CGPoint(x: -48, y: h + 42), width: 30)
-            palmCenter = CGPoint(x: 34, y: h + 62)
-        }
-        let palm = ellipse(palmCenter, 72, 76)
-        let armFrom = CGPoint(x: palmCenter.x + 4, y: palmCenter.y + 40)
-        let armTo = CGPoint(x: palmCenter.x + 26, y: palmCenter.y + 250)
-        let arm = capsule(armFrom, armTo, 112)
-        let fingers = extended.map { capsule($0.base, $0.tip, $0.width) }
-
-        // 腕は手首から先を薄くして消す
-        let fadeFrom = CGPoint(x: armFrom.x + (armTo.x - armFrom.x) * 0.3, y: armFrom.y + (armTo.y - armFrom.y) * 0.3)
-            .applying(toScreen)
-        let fadeTo = armTo.applying(toScreen)
-        let armFill = GraphicsContext.Shading.linearGradient(Gradient(colors: [skin, skin.opacity(0)]),
-                                                             startPoint: fadeFrom, endPoint: fadeTo)
-        let armLine = GraphicsContext.Shading.linearGradient(Gradient(colors: [outline, outline.opacity(0)]),
-                                                             startPoint: fadeFrom, endPoint: fadeTo)
-        let edge = space.length(5 * scale)
+    /// tips：盤面座標の指先（2 本なら左が人差し指・右が中指、1 本なら人差し指）
+    static func draw(tips board: [CGPoint], pressed: Bool, alpha: Double, space: BoardSpace, in context: inout GraphicsContext) {
+        guard let first = board.first else { return }
+        let scale = space.length(unitsPerPixel) * (pressed ? 1 : 1.05)
+        let rect = CGRect(origin: .zero, size: size)
 
         context.drawLayer { shadowed in
-            shadowed.opacity = 0.94 * alpha
+            shadowed.opacity = alpha
             // 触れているときは影を指のすぐ下に、浮かせているときは右下へ離す
             shadowed.addFilter(.shadow(color: .black.opacity(pressed ? 0.3 : 0.2),
                                        radius: space.length(pressed ? 5 : 14),
                                        x: space.length(pressed ? 3 : 14), y: space.length(pressed ? 5 : 22)))
             shadowed.drawLayer { hand in
-                // 腕・手のひら・伸ばした指は 1 つの形として縁取る（縁を先に太く描き、上を塗る）
-                hand.stroke(arm, with: armLine, lineWidth: edge)
-                for path in [palm] + fingers { hand.stroke(path, with: .color(outline), lineWidth: edge) }
-                hand.fill(arm, with: armFill)
-                for path in [palm] + fingers { hand.fill(path, with: .color(skin)) }
-
-                // 握った指と親指は手のひらに重ねて、1 本ずつ縁取る
-                for finger in curled + [thumb] {
-                    let path = capsule(finger.base, finger.tip, finger.width)
-                    hand.stroke(path, with: .color(outline), lineWidth: space.length(4 * scale))
-                    hand.fill(path, with: .color(skin))
-                }
-                // 握った指の関節のしわ
-                for finger in curled {
-                    let m = CGPoint(x: finger.base.x + (finger.tip.x - finger.base.x) * 0.45,
-                                    y: finger.base.y + (finger.tip.y - finger.base.y) * 0.45)
-                    hand.stroke(line(CGPoint(x: m.x - 8, y: m.y + 1), CGPoint(x: m.x + 8, y: m.y - 1)),
-                                with: .color(shade), style: StrokeStyle(lineWidth: space.length(2.5), lineCap: .round))
-                }
-
-                // 伸ばした指と親指の爪・関節のしわ
-                for finger in extended + [thumb] {
-                    let dx = finger.base.x - finger.tip.x, dy = finger.base.y - finger.tip.y
-                    let len = max(hypot(dx, dy), 1)
-                    let dir = CGVector(dx: dx / len, dy: dy / len)
-                    let angle = atan2(dir.dy, dir.dx) - .pi / 2
-                    let nailCenter = CGPoint(x: finger.tip.x + dir.dx * 12, y: finger.tip.y + dir.dy * 12)
-                    let nailPath = ellipse(nailCenter, finger.width * 0.3, finger.width * 0.38, angle: angle)
-                    hand.fill(nailPath, with: .color(nail))
-                    hand.stroke(nailPath, with: .color(shade), lineWidth: space.length(1.5))
-                    for f: CGFloat in [0.42, 0.68] where len > 90 {
-                        let c = CGPoint(x: finger.tip.x + dir.dx * len * f, y: finger.tip.y + dir.dy * len * f)
-                        let n = CGVector(dx: -dir.dy * 7, dy: dir.dx * 7)
-                        hand.stroke(line(CGPoint(x: c.x - n.dx, y: c.y - n.dy), CGPoint(x: c.x + n.dx, y: c.y + n.dy)),
-                                    with: .color(shade), style: StrokeStyle(lineWidth: space.length(2.5), lineCap: .round))
+                if board.count >= 2, let base, let index, let middle {
+                    let a = board[0], b = board[1]
+                    let spread = turn(forDistance: hypot(b.x - a.x, b.y - a.y) / unitsPerPixel)
+                    let (ti, tm) = tips(turn: spread)
+                    let angle = atan2(b.y - a.y, b.x - a.x) - atan2(tm.y - ti.y, tm.x - ti.x)
+                    let anchor = space.point((a.x + b.x) / 2, (a.y + b.y) / 2)
+                    hand.translateBy(x: anchor.x, y: anchor.y)
+                    hand.rotate(by: .radians(Double(angle)))
+                    hand.scaleBy(x: scale, y: scale)
+                    hand.translateBy(x: -(ti.x + tm.x) / 2, y: -(ti.y + tm.y) / 2)
+                    hand.draw(Image(uiImage: base), in: rect)
+                    for (image, pivot, sign) in [(index, indexPivot, CGFloat(-1)), (middle, middlePivot, CGFloat(1))] {
+                        var finger = hand
+                        finger.translateBy(x: pivot.x, y: pivot.y)
+                        finger.rotate(by: .radians(Double(spread * sign)))
+                        finger.translateBy(x: -pivot.x, y: -pivot.y)
+                        finger.draw(Image(uiImage: image), in: rect)
                     }
+                } else if let one {
+                    let anchor = space.point(first)
+                    hand.translateBy(x: anchor.x, y: anchor.y)
+                    hand.rotate(by: .radians(Double(oneAngle)))
+                    hand.scaleBy(x: scale, y: scale)
+                    hand.translateBy(x: -oneTip.x, y: -oneTip.y)
+                    hand.draw(Image(uiImage: one), in: rect)
                 }
             }
         }
@@ -817,6 +782,80 @@ private struct ToastView: View {
                     .background(Capsule().fill(.black.opacity(0.75)))
                     .scaleEffect(0.9 + 0.1 * Ease.outBack(Ease.clamp(t / 0.25)))
                     .opacity(a)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// 見る番の札：目のマークと WATCH・「お手本を見てね」、下にお手本の残りの細い棒。
+/// やる番のヒントのときは HINT・「指を置くと始められます」（棒なし）
+private struct WatchBanner: View {
+    let hint: Bool
+    let startedAt: Date
+    /// 見る番の長さ（棒が満ちるまで）
+    let duration: Double
+    let space: BoardSpace
+
+    var body: some View {
+        TimelineView(.animation) { timeline in
+            let k = Ease.clamp(timeline.date.timeIntervalSince(startedAt) / duration)
+            VStack(spacing: space.length(8)) {
+                HStack(spacing: space.length(12)) {
+                    // マークは青い丸い枠で囲む
+                    Image(systemName: hint ? "hand.point.up.left.fill" : "eye.fill")
+                        .font(.system(size: space.length(19), weight: .bold))
+                        .foregroundStyle(Palette.blueLight)
+                        .frame(width: space.length(44), height: space.length(44))
+                        .overlay(Circle().strokeBorder(Palette.blueLight, lineWidth: space.length(3)))
+                    CenteredText(text: hint ? "HINT" : "WATCH", font: AppFont.teko(size: space.length(40), weight: 700), color: .white)
+                        .fixedSize()
+                    Text(hint ? "指を置くと始められます" : "お手本を見てね")
+                        .font(Font(AppFont.japanese(size: space.length(22)) as CTFont))
+                        .foregroundStyle(.white)
+                        .fixedSize()
+                }
+                if !hint {
+                    Capsule().fill(Color(hex: 0x4A4A4A))
+                        .frame(width: space.length(300), height: space.length(6))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Palette.blueLight)
+                                .frame(width: space.length(300) * CGFloat(k), height: space.length(6))
+                        }
+                }
+            }
+            .padding(.horizontal, space.length(28))
+            .padding(.vertical, space.length(12))
+            .background(RoundedRectangle(cornerRadius: space.length(26)).fill(.black.opacity(0.8)))
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// やる番になった合図：「YOUR TURN!」と「やってみよう！」がはずんで出て、1.4 秒で消える
+private struct YourTurnBanner: View {
+    let at: Date
+    let space: BoardSpace
+
+    var body: some View {
+        TimelineView(.animation) { timeline in
+            let t = timeline.date.timeIntervalSince(at)
+            if t < 1.5 {
+                VStack(spacing: 0) {
+                    CenteredText(text: "YOUR TURN!", font: AppFont.teko(size: space.length(96), weight: 700), color: .white)
+                        .fixedSize()
+                    Text("やってみよう！")
+                        .font(Font(AppFont.japanese(size: space.length(28)) as CTFont))
+                        .foregroundStyle(.white)
+                }
+                .padding(.horizontal, space.length(62))
+                .padding(.top, space.length(22))
+                .padding(.bottom, space.length(28))
+                .background(RoundedRectangle(cornerRadius: space.length(34)).fill(Palette.blueDark)
+                    .shadow(color: .black.opacity(0.5), radius: space.length(12)))
+                .overlay(RoundedRectangle(cornerRadius: space.length(34)).strokeBorder(.black, lineWidth: space.length(8)))
+                .scaleEffect(1.4 - 0.4 * Ease.outBack(Ease.clamp(t / 0.3)))
+                .opacity(Ease.clamp(t / 0.08) * (1 - Ease.clamp((t - 1.2) / 0.25)))
             }
         }
         .allowsHitTesting(false)
@@ -902,9 +941,9 @@ private struct ClearStamp: View {
                 CenteredText(text: "CLEAR!", font: AppFont.teko(size: space.length(110), weight: 700), color: .white)
                     .fixedSize()
             }
-            .padding(.leading, space.length(18))
-            .padding(.trailing, space.length(46))
-            .padding(.vertical, space.length(10))
+            .padding(.leading, space.length(30))
+            .padding(.trailing, space.length(58))
+            .padding(.vertical, space.length(18))
             .background(Capsule().fill(Palette.blueDark).shadow(color: .black.opacity(0.5), radius: space.length(12)))
             .overlay(Capsule().strokeBorder(.black, lineWidth: space.length(8)))
             .scaleEffect(1.6 - 0.6 * Ease.outBack(k))

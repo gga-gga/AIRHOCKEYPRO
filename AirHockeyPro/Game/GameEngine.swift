@@ -157,6 +157,7 @@ final class GameEngine {
     // MARK: - タッチ
 
     func touchBegan(id: ObjectIdentifier, at p: CGPoint) {
+        guard !isTouchLocked else { return }
         if p.y < Board.midY - Board.inactiveZone {
             // CPU 対戦では上側は CPU が動かすので指は無視（チュートリアルでは上側にマレットがない）
             guard cpu == nil, hasOpponent else { return }
@@ -468,6 +469,17 @@ final class GameEngine {
     }
 
     // MARK: - チュートリアル
+
+    /// 指を受け付けない（チュートリアルでお手本を見せている間）。止めたときは置いている指も離したことにする
+    private(set) var isTouchLocked = false
+
+    func setTouchLocked(_ locked: Bool) {
+        isTouchLocked = locked
+        if locked {
+            player1 = Control()
+            player2 = Control()
+        }
+    }
 
     /// 上（赤）のマレットをなくす（盤の外に置いて、動かさず当たらない）
     func removeOpponent() {

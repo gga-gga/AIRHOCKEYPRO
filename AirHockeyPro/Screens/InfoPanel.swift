@@ -3,7 +3,8 @@ import SwiftUI
 /// タイトル画面の詳細・クレジット。左下の VER の札を押すと開く。
 ///
 /// - 暗くなった上に、パネルが少し弾んで開く（見出しの赤と青の帯が左右から差し込み、行が順に出る）
-/// - バージョン、効果音のクレジット（OtoLogic・CC BY 4.0、効果音ラボ、ナレーションの ElevenLabs）、フォントのライセンス。
+/// - バージョン、効果音のクレジット（OtoLogic・CC BY 4.0、効果音ラボ、ナレーションの ElevenLabs）、
+///   イラストのクレジット（チュートリアルの手の Google Gemini）、フォントのライセンス。
 ///   見出しと CLOSE の間はスクロールできる（クレジットが増えて入りきらなくなったら、上下の端がぼけてスクロールする）
 /// - CLOSE かパネルの外を押すと閉じる。OtoLogic と効果音ラボの URL は押すと Safari で開く
 struct InfoPanel: View {
@@ -61,6 +62,10 @@ struct InfoPanel: View {
                 Line(text: "ElevenLabs（AI 音声）"),
                 Line(text: "そのほかの効果音・BGM："),
                 Line(text: "このアプリのために制作"),
+            ]),
+            Row(label: "ART", lines: [
+                Line(text: "チュートリアルの手のイラスト："),
+                Line(text: "Google Gemini（AI 画像生成）"),
             ]),
             Row(label: "FONTS", lines: [
                 Line(text: "Teko — Indian Type Foundry"),
