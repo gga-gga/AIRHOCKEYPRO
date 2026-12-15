@@ -113,8 +113,11 @@ struct MixedText {
         var run = ""
         var runIsTeko: Bool?
         var hasTeko = false, hasJapanese = false
+        /// Teko のフォントを付けた区切りがあるか（空白だけの区切りも含む。行の高さに Teko の上下の幅が入るか）
+        var usesTekoFont = false
         func flush() {
             guard !run.isEmpty, let isTeko = runIsTeko else { return }
+            if isTeko { usesTekoFont = true }
             var part = AttributedString(run)
             part.swiftUI.font = Font((isTeko ? font : japanese) as CTFont)
             if !isTeko { part.swiftUI.baselineOffset = rise }
@@ -135,8 +138,10 @@ struct MixedText {
         flush()
         attributed = result
 
-        let ascent = max(font.ascender, japanese.ascender + rise)
-        let descent = min(font.descender, japanese.descender + rise)
+        // 行の上下の幅は、実際に使っているフォントだけで決まる。日本語だけの名前には Teko の文字がないので、
+        // Teko の深い下側（descender）を入れて計算すると行を実際より高く見積もり、文字が下にずれる
+        let ascent = usesTekoFont ? max(font.ascender, japanese.ascender + rise) : japanese.ascender + rise
+        let descent = usesTekoFont ? min(font.descender, japanese.descender + rise) : japanese.descender + rise
         // 文字が描かれる上端・下端（ベースラインから上を正）。英数字は Teko の大文字、日本語は持ち上げたかな・漢字
         var inkTop = -CGFloat.infinity, inkBottom = CGFloat.infinity
         if hasTeko {

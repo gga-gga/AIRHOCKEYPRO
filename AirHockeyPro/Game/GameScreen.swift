@@ -56,6 +56,10 @@ struct GameScreen: View {
     private var matchPoint: ScoreBoard.MatchPoint {
         guard rules.targetScore != nil else { return .none }
         let s1 = controller.score1, s2 = controller.score2
+        // 勝ちが決まったあとは「あと 1 点」ではない（そのまま調べると、決まった得点からはどちらに 1 点足しても
+        // 「決まる」になり、両方のカプセルが光ってしまう）
+        guard !controller.isMatchOver,
+              !rules.isDecided(score1: s1, score2: s2, inSuddenDeath: false) else { return .none }
         return ScoreBoard.MatchPoint(
             red: rules.isDecided(score1: s1 + 1, score2: s2, inSuddenDeath: false),
             blue: rules.isDecided(score1: s1, score2: s2 + 1, inSuddenDeath: false))

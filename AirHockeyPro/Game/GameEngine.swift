@@ -211,7 +211,7 @@ final class GameEngine {
 
     // MARK: - 更新
 
-    /// 1 フレーム進める。puckFrozen なら（中断からの再開を待つ間）マレットだけ動かし、パックと時計は止めておく
+    /// 1 フレーム進める。puckFrozen なら（中断からの再開を待つ間・MATCH POINT などの知らせが出ている間）マレットだけ動かし、パックと時計は止めておく
     func step(puckFrozen: Bool = false) {
         guard !isOver else { return }
 

@@ -110,9 +110,9 @@ final class GameController: ObservableObject {
 
     /// GOAL! を見せる時間（盤面はゴールの瞬間で止める）
     static let goalBannerDuration: Double = 1.1
-    /// 延長戦の知らせを出しておく時間（試合は止めない）
+    /// 延長戦の知らせを出しておく時間（出ている間はパックを止める）
     static let suddenDeathBannerDuration: Double = 1.8
-    /// MATCH POINT の知らせを出しておく時間（試合は止めない）
+    /// MATCH POINT の知らせを出しておく時間（出ている間はパックを中央で止めておく）
     static let matchPointBannerDuration: Double = 1.5
     /// スロー再生するゴール直前の長さ（フレーム数。54 = 0.9 秒）
     static let replayFrameCount = 54
@@ -259,8 +259,17 @@ final class GameController: ObservableObject {
         }
     }
 
+    /// 試合中に出る知らせ（MATCH POINT・OVERTIME）が消えきるまで、パックを止めておく。
+    /// 知らせの後ろでパックが動くと見落としてミスしやすいので（マレットは動かせる。GOAL! は盤面ごと止まり、TIME UP は試合が終わる）
+    var isHoldingForBanner: Bool {
+        switch callout.banner {
+        case .matchPoint?, .suddenDeath?: return true
+        default: return false
+        }
+    }
+
     func step() {
-        engine.step(puckFrozen: isResuming)
+        engine.step(puckFrozen: isResuming || isHoldingForBanner)
         if !isResuming {
             pauseIfReservationIsSafe()
         }
@@ -316,12 +325,21 @@ final class GameController: ObservableObject {
         isPaused = false
         pausedBy = nil
         SoundPlayer.shared.play(.resume)
-        if phase == .playing && !isPractice {
-            resumeClock.puck = engine.snapshot.puck
-            resumeClock.elapsed = -Self.resumeLeadIn
+        if phase == .playing && !isPractice && !isHoldingForBanner {
+            startResumeCountdown()
+        } else if phase == .playing && isHoldingForBanner {
+            // 知らせが出ている途中なら、ここでは数えない（OVERTIME は知らせが消えたところで 3・2・1 を数える。
+            // MATCH POINT は中央のパックを送り出すだけ）
+            BGMPlayer.shared.setDucked(false)
         } else {
             BGMPlayer.shared.setDucked(phase == .goal)
         }
+    }
+
+    /// 止めてあるパックを光らせて、3・2・1 を数え始める（中断からの再開と、延長戦の知らせのあと）
+    private func startResumeCountdown() {
+        resumeClock.puck = engine.snapshot.puck
+        resumeClock.elapsed = -Self.resumeLeadIn
     }
 
     /// 再開の 3・2・1 を数えている間に GameView から毎フレーム呼ぶ（中断中は呼ばない）
@@ -437,7 +455,7 @@ final class GameController: ObservableObject {
         }
     }
 
-    /// 先取点の試合で、新しく「あと 1 点」になった側が出たら MATCH POINT を知らせる（サーブと同時。試合は止めない）。
+    /// 先取点の試合で、新しく「あと 1 点」になった側が出たら MATCH POINT を知らせる（サーブと同時。知らせが消えるまでパックは中央で待つ）。
     /// デュースありの試合で、あと 1 点同士（デュース）になったら、そこから先は知らせない（同点に戻るたびに出ると目障りなので）
     private func announceMatchPointIfNew() {
         let rules = engine.rules
@@ -491,7 +509,13 @@ final class GameController: ObservableObject {
         guard callout.banner != nil else { return }
         callout.elapsed += dt
         if callout.elapsed >= callout.duration {
+            let ended = callout.banner
             callout.banner = nil
+            // 延長戦：時間切れの瞬間の位置で止めておいたパックは、そのままの速さで動き出すので、
+            // 中断からの再開と同じく、パックを光らせて 3・2・1 を数えてから動かす
+            if ended == .suddenDeath, phase == .playing, !isPractice, resumeClock.elapsed == nil {
+                startResumeCountdown()
+            }
         }
     }
 
