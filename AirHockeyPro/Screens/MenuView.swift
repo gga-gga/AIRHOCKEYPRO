@@ -20,8 +20,10 @@ struct MenuView: View {
     @State private var player1Name = ""
     @State private var player2Name = ""
     @State private var isRuleMenuOpen = false
-    /// はじめての人への遊び方の案内を出しているか
+    /// 遊び方の案内を出しているか（はじめて HOME に来たとき、または ？ を押したとき）
     @State private var showsTutorialOffer = false
+    /// 案内が、はじめての人へのもの（WELCOME）か。false なら ？ から開いたもの
+    @State private var tutorialOfferIsWelcome = true
     @AppStorage(TutorialStore.offeredKey) private var tutorialOffered = false
     /// モードを切り替えた時刻。変わった赤い帯に光を走らせる
     @State private var modeChangedAt = Date.distantPast
@@ -83,7 +85,9 @@ struct MenuView: View {
 
             CircleIconButton(systemName: "questionmark", accessibilityLabel: "遊び方", space: space) {
                 focusedField = nil
-                onShowTutorial()
+                // いきなり遊び方へ進まず、まず何が始まるかを見せて選んでもらう
+                tutorialOfferIsWelcome = false
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { showsTutorialOffer = true }
             }
             .position(space.point(80, 80))
 
@@ -124,6 +128,7 @@ struct MenuView: View {
             // はじめて HOME に来たら、帯が抜けて HOME が見えてから遊び方を案内する（1 回だけ）
             if !tutorialOffered {
                 tutorialOffered = true
+                tutorialOfferIsWelcome = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { showsTutorialOffer = true }
                 }
@@ -281,7 +286,7 @@ struct MenuView: View {
             .contentShape(Rectangle())
             .onTapGesture { closeTutorialOffer() }
             .transition(.opacity)
-        TutorialOfferCard(space: space, onWatch: {
+        TutorialOfferCard(space: space, isWelcome: tutorialOfferIsWelcome, onWatch: {
             closeTutorialOffer()
             onShowTutorial()
         }, onLater: { closeTutorialOffer() })
@@ -345,24 +350,28 @@ private struct NameCaret: View {
     }
 }
 
+/// 遊び方の案内。はじめて HOME に来たとき（WELCOME）と、？ を押したとき（HOW TO PLAY。始める前にひと呼吸置く）で文言を変える
 private struct TutorialOfferCard: View {
     let space: BoardSpace
+    var isWelcome = true
     let onWatch: () -> Void
     let onLater: () -> Void
 
     var body: some View {
         VStack(spacing: space.length(22)) {
-            CenteredText(text: "WELCOME!", font: AppFont.teko(size: space.length(92), weight: 700), color: .white)
+            CenteredText(text: isWelcome ? "WELCOME!" : "HOW TO PLAY",
+                         font: AppFont.teko(size: space.length(92), weight: 700), color: .white)
                 .fixedSize()
-            text("まずは練習してみよう！", size: 34, color: .white)
-            text("本物の台で、動かす・打つ・守るを\nひとつずつ体験できます",
+            text(isWelcome ? "まずは練習してみよう！" : "遊び方を練習しよう", size: 34, color: .white)
+            text(isWelcome ? "本物の台で、動かす・打つ・守るを\nひとつずつ体験できます"
+                           : "本物の台で、動かす・打つ・守る・ルールを\n6 つのステップで体験できます",
                  size: 22, color: Color(hex: 0xB5B5B5))
                 .frame(width: space.length(620))
-            BigCapsuleButton(title: "HOW TO PLAY", left: Palette.redDark, right: Palette.blueDark, space: space,
-                             action: onWatch)
+            BigCapsuleButton(title: isWelcome ? "HOW TO PLAY" : "START", left: Palette.redDark, right: Palette.blueDark,
+                             space: space, action: onWatch)
                 .padding(.top, space.length(6))
             Button(action: onLater) {
-                text("あとで", size: 24, color: .white)
+                text(isWelcome ? "あとで" : "もどる", size: 24, color: .white)
                     .frame(width: space.length(200), height: space.length(56))
                     .background(Capsule().fill(Color(hex: 0x4A4A4A)))
             }

@@ -180,6 +180,15 @@ final class TutorialController: ObservableObject {
         enter(.finish)
     }
 
+    /// 上の札の SKIP：いまのステップだけ飛ばして次へ（チュートリアル全体はやめない。終わりの札では SKIP は出さない）。
+    /// できた印を出している途中でも、すぐ次へ（印のあとの「次へ」は、ステップが変わっているので何もしない）
+    func skipStep() {
+        guard let next = Step(rawValue: step.rawValue + 1) else { return }
+        // 中断のステップで中断画面を出したままなら、閉じてから進む（練習なので 3・2・1 は数えない）
+        if game.isPaused { game.resume() }
+        enter(next)
+    }
+
     /// もう一度最初から
     func restart() {
         enter(.move)

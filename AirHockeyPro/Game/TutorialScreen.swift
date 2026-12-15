@@ -121,7 +121,7 @@ private struct TutorialBoard: View {
                 }
 
                 // 上の札は暗い幕より前に置く（ルール・中断・終わりの札を出しているときも、いまのステップが見えるように）
-                GuideCard(tutorial: tutorial, game: game, space: space, onSkip: onExit)
+                GuideCard(tutorial: tutorial, game: game, space: space, onSkip: { tutorial.skipStep() })
                     .position(space.point(450, 132))
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
@@ -275,7 +275,7 @@ private struct GuideCard: View {
             .position(x: space.length(270 + 280), y: space.length(145))
             .animation(.spring(response: 0.3, dampingFraction: 0.6), value: chips.map(\.state))
 
-            // 右上：SKIP（終わりの札を出しているときはもう要らないので出さない）
+            // 右上：SKIP。いまのステップだけ飛ばして次へ（終わりの札を出しているときは、もう飛ばす先がないので出さない）
             if tutorial.step != .finish {
                 Button(action: onSkip) {
                     CenteredText(text: "SKIP", font: AppFont.teko(size: space.length(28), weight: 600), color: .white)
@@ -285,7 +285,7 @@ private struct GuideCard: View {
                 .buttonStyle(PressScaleButtonStyle())
                 // 札の内側（縁 8・角の丸み 28）に収まるように、右上の角から離す
                 .position(x: space.length(w - 100), y: space.length(41))
-                .accessibilityLabel("チュートリアルをやめる")
+                .accessibilityLabel("このステップを飛ばす")
             }
 
             // 下：進み具合（6 つの区切り）
