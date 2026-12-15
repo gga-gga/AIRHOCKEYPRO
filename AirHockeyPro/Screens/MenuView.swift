@@ -25,6 +25,8 @@ struct MenuView: View {
     @AppStorage(TutorialStore.offeredKey) private var tutorialOffered = false
     /// モードを切り替えた時刻。変わった赤い帯に光を走らせる
     @State private var modeChangedAt = Date.distantPast
+    /// 名前を最後に打った時刻。打っている間は入力位置の棒を点けたままにする
+    @State private var nameEditedAt = Date.distantPast
     @FocusState private var focusedField: Field?
 
     // 前回選んだモード・強さ・ルールを覚えておく
@@ -195,7 +197,8 @@ struct MenuView: View {
                 .font(Font(font as CTFont))
                 // 入力中でなければ文字は上に重ねた FittedName で見せる
                 .foregroundStyle(isEditing || isEmpty ? Palette.nameText : .clear)
-                .tint(Palette.nameText)
+                // ふつうの入力位置の棒は細く、Teko の行の高さで文字の上下にはみ出すので隠し、上に NameCaret を重ねる
+                .tint(.clear)
                 .multilineTextAlignment(.center)
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
@@ -205,6 +208,7 @@ struct MenuView: View {
                     focusedField = (field == .player1 && !isCPUMode) ? .player2 : nil
                 }
                 .onChange(of: text.wrappedValue) { _, newValue in
+                    nameEditedAt = .now
                     if newValue.count > Self.maxNameLength {
                         text.wrappedValue = String(newValue.prefix(Self.maxNameLength))
                     }
@@ -212,6 +216,14 @@ struct MenuView: View {
                 // 大文字の高さの中央を白い面の中央に
                 .offset(y: CenteredText.capCenterOffset(font))
                 .frame(width: faceWidth)
+            )
+            .overlay(
+                Group {
+                    if isEditing {
+                        NameCaret(text: text.wrappedValue, placeholder: placeholder, font: font, color: stripe,
+                                  limit: faceWidth / 2, editedAt: nameEditedAt)
+                    }
+                }
             )
             .overlay(
                 Group {
@@ -299,6 +311,40 @@ struct MenuView: View {
 }
 
 /// はじめての人への案内の札：遊び方を見るか、あとにするか
+/// 名前の欄の入力位置の棒。ふつうの細い棒の代わりに、欄のストライプと同じ色の太い丸い棒を、
+/// 大文字と同じ高さで文字の後ろ（空なら「Player 1」の前）に出す。パチパチ点滅させず、ゆっくり明るさが息づく。
+/// 打っている間（最後に打ってから 0.5 秒）は点けたまま。棒はいつも文字の後ろに出す（名前は後ろへ打ち足していくもの）
+private struct NameCaret: View {
+    let text: String
+    let placeholder: String
+    let font: UIFont
+    let color: Color
+    /// 欄の中央から左右へ出してよい距離
+    let limit: CGFloat
+    let editedAt: Date
+
+    var body: some View {
+        let isEmpty = text.isEmpty
+        let textWidth = ((isEmpty ? placeholder : text) as NSString).size(withAttributes: [.font: font]).width
+        let thickness = max(3, font.pointSize * 0.075)
+        let gap = font.pointSize * 0.07
+        let reach = textWidth / 2 + gap + thickness / 2
+        let x = min(max(isEmpty ? -reach : reach, -limit), limit)
+        TimelineView(.animation) { context in
+            let since = context.date.timeIntervalSince(editedAt)
+            let breath = since < 0.5 ? 1 : 0.5 + 0.5 * cos((since - 0.5) * 2 * Double.pi / 1.1)
+            Capsule()
+                .fill(color)
+                .frame(width: thickness, height: font.capHeight * 1.08)
+                .shadow(color: color.opacity(0.6 * breath), radius: thickness * 0.9)
+                .opacity(0.15 + 0.85 * breath)
+                .offset(x: x)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 private struct TutorialOfferCard: View {
     let space: BoardSpace
     let onWatch: () -> Void
