@@ -77,9 +77,7 @@ struct GameScreen: View {
                     GameViewRepresentable(controller: controller)
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
-                .modifier(ShakeEffect(amount: space.length(9) * controller.shakeStrength,
-                                      animatableData: CGFloat(controller.shakeCount)))
-                .animation(.linear(duration: 0.35), value: controller.shakeCount)
+                .shakesWithTable(strength: controller.shakeStrength, count: controller.shakeCount, space: space)
 
                 // 試合開始のカウントダウン（3・2・1 → GO!）
                 CountdownOverlay(clock: controller.countdown,
@@ -87,17 +85,20 @@ struct GameScreen: View {
                                  rotation: overlayRotation,
                                  space: space)
 
-                // 名前（プレートの白い面）
+                // 名前（プレートの白い面）。名前・得点・中断ボタンは台の枠に載っているので、台と一緒に揺らす
                 PlayerNameLabel(name: player1, space: space)
                     .rotationEffect(.degrees(isCPUMatch ? 0 : 180))
                     .position(space.point(Board.center.x, 182.5))
+                    .shakesWithTable(strength: controller.shakeStrength, count: controller.shakeCount, space: space)
                 PlayerNameLabel(name: player2, space: space)
                     .position(space.point(Board.center.x, 2 * midY - 182.5))
+                    .shakesWithTable(strength: controller.shakeStrength, count: controller.shakeCount, space: space)
 
                 // 得点（間に残り時間か先取点）
                 ScoreBoard(score1: controller.score1, score2: controller.score2,
                            info: scoreInfo, matchPoint: matchPoint, space: space)
                     .position(space.point(sideColumnX, midY))
+                    .shakesWithTable(strength: controller.shakeStrength, count: controller.shakeCount, space: space)
 
                 // GOAL!・延長戦・TIME UP の知らせと、ゴール後のスロー再生
                 CalloutOverlay(clock: controller.callout, player1: player1, player2: player2,
@@ -114,10 +115,12 @@ struct GameScreen: View {
                                       isReserved: controller.reservedTop) { controller.requestPause(by: .top) }
                         .rotationEffect(.degrees(180))
                         .position(space.point(PauseButtonPosition.top))
+                        .shakesWithTable(strength: controller.shakeStrength, count: controller.shakeCount, space: space)
                 }
                 PauseCircleButton(space: space, color: Palette.blueDark, isEnabled: canPress,
                                   isReserved: controller.reservedBottom) { controller.requestPause(by: .bottom) }
                     .position(space.point(PauseButtonPosition.bottom))
+                    .shakesWithTable(strength: controller.shakeStrength, count: controller.shakeCount, space: space)
 
                 if controller.isPaused {
                     PauseOverlay(controller: controller, player1: player1, player2: player2,

@@ -48,12 +48,12 @@ private struct TutorialBoard: View {
                     GameViewRepresentable(controller: game)
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
-                .modifier(ShakeEffect(amount: space.length(9) * game.shakeStrength,
-                                      animatableData: CGFloat(game.shakeCount)))
-                .animation(.linear(duration: 0.35), value: game.shakeCount)
+                .shakesWithTable(strength: game.shakeStrength, count: game.shakeCount, space: space)
 
+                // 名前・大きさのメーター・中断ボタンは台の枠に載っているので、台と一緒に揺らす
                 PlayerNameLabel(name: "YOU", space: space)
                     .position(space.point(Board.center.x, 2 * Board.midY - 182.5))
+                    .shakesWithTable(strength: game.shakeStrength, count: game.shakeCount, space: space)
 
                 if step == .move {
                     TargetRings(index: tutorial.targetIndex, cleared: tutorial.clearedAt != nil,
@@ -65,6 +65,7 @@ private struct TutorialBoard: View {
                 if step == .resize || step == .shoot || step == .defend {
                     SizeMeter(engine: game.engine, smashMark: step == .shoot && tutorial.isSmashStage, space: space)
                         .position(space.point(858, 870))
+                        .shakesWithTable(strength: game.shakeStrength, count: game.shakeCount, space: space)
                 }
                 if step == .shoot {
                     HitTagView(tag: tutorial.hitTag, space: space)
@@ -100,6 +101,7 @@ private struct TutorialBoard: View {
                 PauseCircleButton(space: space, color: Palette.blueDark,
                                   isEnabled: !game.isPaused && !showsCard && tutorial.phase == .play) { game.pause(by: .bottom) }
                     .position(space.point(PauseButtonPosition.bottom))
+                    .shakesWithTable(strength: game.shakeStrength, count: game.shakeCount, space: space)
 
                 if game.isPaused {
                     Color(hex: 0x0A0A0A).opacity(0.72)
@@ -1035,8 +1037,9 @@ private struct RulesCard: View {
         TutorialPanel(title: "RULES", size: CGSize(width: 820, height: 760), space: space) {
             VStack(spacing: space.length(20)) {
                 row("POINTS", "先取点", "5・7・10 点のどれかを先に取ったら勝ち")
-                row("TIME", "時間制", "0:30・1:00・1:30。時間切れで同点なら延長戦（次の 1 点で勝ち）")
-                row("DEUCE", "デュース", "先取点で ON にすると、あと 1 点同士から 2 点差がつくまで続く")
+                // 2 行になるものは、語の途中で切れないよう区切りの位置を決めておく
+                row("TIME", "時間制", "0:30・1:00・1:30。時間切れで同点なら\n延長戦（次の 1 点で勝ち）")
+                row("DEUCE", "デュース", "先取点で ON にすると、\nあと 1 点同士から 2 点差がつくまで続く")
                 panelText("ルールは HOME の設定の段で選べます", size: 22, color: Color(hex: 0xB5B5B5), space: space)
                     .padding(.top, space.length(4))
                 BigCapsuleButton(title: "NEXT", left: Palette.redDark, right: Palette.blueDark, space: space,

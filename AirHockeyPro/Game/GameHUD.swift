@@ -241,10 +241,13 @@ private struct ScorePill: View {
             .overlay(digits(dt: dt, live: live))
             .overlay {
                 if reach {
-                    // 縁を 2 つの光が回る（1.1 秒で 1 周）
+                    // 縁を 2 つの光が回る（1.1 秒で 1 周）。
+                    // clock は 2001 年からの秒数でとても大きく、そのまま角度にすると描くときの精度（Float）が足りず、
+                    // 光が回らずに半分ずつ飛んで見える。1 周の中の位置（0〜1）にしてから角度にする
+                    let lap = clock.truncatingRemainder(dividingBy: 1.1) / 1.1
                     Capsule()
                         .inset(by: space.length(3.5))
-                        .stroke(Self.chaser(angle: -Double.pi / 2 + clock * 2 * Double.pi / 1.1),
+                        .stroke(Self.chaser(angle: -Double.pi / 2 + lap * 2 * Double.pi),
                                 lineWidth: space.length(6))
                         .shadow(color: .white, radius: space.length(5))
                 }
@@ -300,8 +303,8 @@ private struct ScorePill: View {
         }
         let size = SevenSegmentNumber.digitSize
         return HStack(spacing: space.length(SevenSegmentNumber.digitSpacing)) {
-            FadingSegmentDigit(alphas: tens, color: .white, ghost: .white.opacity(0.14), glow: .white.opacity(0.6), space: space)
-            FadingSegmentDigit(alphas: ones, color: .white, ghost: .white.opacity(0.14), glow: .white.opacity(0.6), space: space)
+            FadingSegmentDigit(alphas: tens, color: .white, ghost: SevenSegmentDigit.ghostOnColor, glow: .white.opacity(0.6), space: space)
+            FadingSegmentDigit(alphas: ones, color: .white, ghost: SevenSegmentDigit.ghostOnColor, glow: .white.opacity(0.6), space: space)
         }
         .frame(width: space.length(size.width * 2 + SevenSegmentNumber.digitSpacing), height: space.length(size.height))
         .rotationEffect(.degrees(-90))
@@ -353,7 +356,7 @@ private struct ClockDigits: View {
                 Circle()
                 Circle()
             }
-            .foregroundStyle(colonOn ? color : .black.opacity(0.08))
+            .foregroundStyle(colonOn ? color : SevenSegmentDigit.ghostOnWhite)
             .frame(width: space.length(4.5), height: space.length(21))
             .frame(width: space.length(Self.colonWidth))
             digit(alphas[2])
@@ -365,7 +368,7 @@ private struct ClockDigits: View {
     }
 
     private func digit(_ alphas: [Double]) -> some View {
-        FadingSegmentDigit(alphas: alphas, color: color, ghost: .black.opacity(0.08), glow: nil, space: space,
+        FadingSegmentDigit(alphas: alphas, color: color, ghost: SevenSegmentDigit.ghostOnWhite, glow: nil, space: space,
                            aspect: Self.digitSize.width / Self.digitSize.height)
             .frame(width: space.length(Self.digitSize.width), height: space.length(Self.digitSize.height))
     }
@@ -430,6 +433,16 @@ struct ShakeEffect: GeometryEffect {
     }
 }
 
+extension View {
+    /// 台と一緒に揺らす。台だけでなく、台の枠に載っている名前・得点・中断ボタンなどにも同じものを付けて、ずれずに揺れるようにする。
+    /// アニメーションは揺れにだけ付ける（同じ瞬間に変わる得点やボタンの状態まではアニメーションさせない）
+    func shakesWithTable(strength: CGFloat, count: Int, space: BoardSpace) -> some View {
+        animation(.linear(duration: 0.35)) { content in
+            content.modifier(ShakeEffect(amount: space.length(9) * strength, animatableData: CGFloat(count)))
+        }
+    }
+}
+
 /// 2 桁の 7 セグメント数字。消灯中のセグメントもうっすら表示する。
 /// デザインに合わせて数字を横向き（反時計回りに 90°）に寝かせ、
 /// 十の位を下・一の位を上に並べる。盤面の右側から読む向き。
@@ -464,9 +477,14 @@ struct SevenSegmentDigit: View {
     let digit: Int?
     var color: Color = .white
 
+    /// 消えているセグメントの色。濃いと点いている数字が読みにくいので、うっすら形がわかる程度にする
+    /// （色の地・黒い地の上では白をごく薄く、残り時間の白い枠の上では黒をごく薄く）
+    static let ghostOnColor = Color.white.opacity(0.06)
+    static let ghostOnWhite = Color.black.opacity(0.04)
+
     var body: some View {
         ZStack {
-            SevenSegmentShape(lit: Set(0..<7)).fill(.white.opacity(0.14))
+            SevenSegmentShape(lit: Set(0..<7)).fill(Self.ghostOnColor)
             SevenSegmentShape(lit: SevenSegmentShape.segments(for: digit)).fill(color)
         }
         .aspectRatio(SevenSegmentNumber.digitSize.width / SevenSegmentNumber.digitSize.height,

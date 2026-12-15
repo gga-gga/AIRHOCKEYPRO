@@ -132,6 +132,9 @@ struct SlantedBand<Content: View>: View {
             .mask(PolygonShape(points: inner))
         }
         .frame(width: space.container.width, height: space.container.height, alignment: .topLeading)
+        // 帯は飾り。中の色は画面いっぱいの大きさで、mask は見た目を切り抜くだけでタッチは切り抜かないので、
+        // そのままだと帯より前に置いた名前の欄・強さ・？・履歴のボタンが押せなくなる。タッチは下へ通す
+        .allowsHitTesting(false)
     }
 
     /// 帯の四隅（画面の座標）。inset だけ内側に縮めたもの
