@@ -9,6 +9,12 @@ final class GameView: UIView {
     private let redLayer = CALayer()
     private let blueLayer = CALayer()
     private let puckLayer = CALayer()
+    /// ゴールラインの向こうへ進んだパックを、ラインで切って隠すためのマスク（見えるのはラインの手前だけ）
+    private let puckMask: CALayer = {
+        let mask = CALayer()
+        mask.backgroundColor = UIColor.black.cgColor
+        return mask
+    }()
     /// パックの軌跡（新しい順）。速いときだけ見える
     private let trailLayers: [CALayer] = (0..<8).map { _ in CALayer() }
 
@@ -153,33 +159,52 @@ final class GameView: UIView {
                                                   : controller.engine.snapshot
         place(redLayer, at: current.red.position, radius: current.red.radius)
         place(blueLayer, at: current.blue.position, radius: current.blue.radius)
-        var puck = puckAppearance()
+        let puck = puckAppearance()
         var puckPoint = current.puck
-        // ゴールに入ったら、ゴールの奥へ吸い込まれて消える（軌跡もいっしょに薄く）
-        if let k = controller.goalSinkProgress(now: now) {
-            let sink = Self.sunk(current.puck, progress: k)
-            puckPoint = sink.point
-            puck = (puck.opacity * sink.opacity, puck.scale * sink.scale)
+        var goalLine: (y: CGFloat, top: Bool)?
+        var trailFade: Float = 1
+        // ゴールに入ったら、そのままの勢いでゴールラインの向こうへ進み、ラインの先（ゴールの枠）の下に隠れていく
+        if let sink = controller.goalSink(now: now) {
+            let top = current.puck.y < Board.midY
+            puckPoint = Self.pastGoalLine(current.puck, step: sink.step, top: top, seconds: sink.time)
+            goalLine = (top ? Board.wallTop : Board.wallBottom, top)
+            trailFade = Float(max(0, 1 - sink.time / 0.25))
         }
         puckLayer.opacity = puck.opacity
         place(puckLayer, at: puckPoint, radius: GameEngine.puckRadius * puck.scale)
-        renderTrail(history: frames.dropLast(), head: current, fade: puck.opacity)
+        clipPuck(at: goalLine)
+        renderTrail(history: frames.dropLast(), head: current, fade: trailFade)
         renderRings()
         CATransaction.commit()
     }
 
-    /// ゴールの穴へ吸い込まれるパック。ゴールの口から奥の台形のくぼみ（y 225〜262）へ、
-    /// だんだん速く引き込まれながら小さくなり、後半で消える
-    private static func sunk(_ p: CGPoint, progress k: Double) -> (point: CGPoint, scale: CGFloat, opacity: Float) {
-        let top = p.y < Board.midY
-        let e = CGFloat(k * k)
-        let r = GameEngine.puckRadius
-        // くぼみの奥（下のゴールは中心線で上下を折り返した位置）。横はくぼみの狭い側に収まるよう寄せる
-        let depthY: CGFloat = top ? 236 : Board.center.y * 2 - 236
-        let targetX = min(max(p.x, 329 + r), 570 - r)
-        let point = CGPoint(x: p.x + (targetX - p.x) * e, y: p.y + (depthY - p.y) * e)
-        let opacity = k < 0.55 ? 1 : max(0, 1 - (k - 0.55) / 0.45)
-        return (point, 1 - 0.5 * e, Float(opacity))
+    /// ゴールに入ったパックの位置：ゴールの瞬間の動きのまま、ゴールラインの向こうへ進む。
+    /// ゆっくりのパックでも止まって見えないよう、ラインを越える向きには最低限の速さで進ませ、隠れきったら止める
+    private static func pastGoalLine(_ p: CGPoint, step: CGVector, top: Bool, seconds t: Double) -> CGPoint {
+        let minStep = 6 * Board.unit
+        let inward = abs(step.dy)
+        let dy = max(inward, minStep) * (top ? -1 : 1)
+        // 横の動きは、ラインを越える向きを速めたのと同じ割合で（ただし越える向きより大きくはしない）
+        let dx = inward > 0.01 ? min(max(step.dx * abs(dy) / inward, -abs(dy)), abs(dy)) : 0
+        let frames = CGFloat(t / GameEngine.timeStep)
+        let travel = min(frames, GameEngine.puckRadius * 2.6 / abs(dy))   // 直径と影のぶん進めば隠れきる
+        return CGPoint(x: p.x + dx * travel, y: p.y + dy * travel)
+    }
+
+    /// パックをゴールラインで切る。line が nil なら切らない
+    private func clipPuck(at line: (y: CGFloat, top: Bool)?) {
+        guard let line else {
+            puckLayer.mask = nil
+            return
+        }
+        let side = puckLayer.bounds.height
+        // パックの絵の中での、ラインの高さ
+        let lineInLayer = side / 2 + (space.point(CGPoint(x: 0, y: line.y)).y - puckLayer.position.y)
+        let cut = min(max(lineInLayer, 0), side)
+        puckMask.frame = line.top
+            ? CGRect(x: 0, y: cut, width: puckLayer.bounds.width, height: side - cut)
+            : CGRect(x: 0, y: 0, width: puckLayer.bounds.width, height: cut)
+        puckLayer.mask = puckMask
     }
 
     /// カウントダウン中はパックを隠し、GO! で上から落ちてくるように大きめから縮めて出す

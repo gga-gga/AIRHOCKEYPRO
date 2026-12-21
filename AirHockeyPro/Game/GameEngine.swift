@@ -128,6 +128,11 @@ final class GameEngine {
     /// ゴールが決まった。パックは止まるので、演出のあと serve() で再開する。
     /// topGoal は上のゴール（赤側）に入ったとき true ＝ プレイヤー2 の得点。試合が決まったかは isOver
     var onGoal: ((_ score1: Int, _ score2: Int, _ topGoal: Bool) -> Void)?
+    /// vanishesAtWall のパックが壁・ゴールに触れる直前に消えた
+    var onPuckVanished: (() -> Void)?
+    /// true なら、パックは壁・ゴールに触れる直前に消える（跳ね返らず、ゴールにもならない）。
+    /// チュートリアルで打ち返したパックに使う。パックを置き直す・片づけると false に戻る
+    var vanishesAtWall = false
     /// 時間制の残り秒数が変わった
     var onClockTick: ((_ remainingSeconds: Int) -> Void)?
     /// 時間切れ。点差があれば試合終了（isOver）、同点なら延長戦（isSuddenDeath）
@@ -365,6 +370,18 @@ final class GameEngine {
     private func resolveWallsAndGoals() -> Bool {
         let r = Self.puckRadius
 
+        if vanishesAtWall {
+            let touches = puck.x - r < Board.wallLeft || puck.x + r > Board.wallRight
+                || puck.y - r < Board.wallTop || puck.y + r > Board.wallBottom
+                || Board.cornerOverflow(of: puck, radius: r) != nil
+            if touches {
+                // 触れた位置は描かずに消す（前のフレームが、触れる直前の最後の姿になる）
+                removePuck()
+                onPuckVanished?()
+                return true
+            }
+        }
+
         if puck.x - r < Board.wallLeft {
             puck.x = Board.wallLeft + r
             velocity.dx = abs(velocity.dx)
@@ -493,6 +510,7 @@ final class GameEngine {
         puck = point
         velocity = v
         isPuckMoving = true
+        vanishesAtWall = false
         lastHitTop = nil
         wallWasTouching = false
         wallSoundCooldown = 0
@@ -503,6 +521,7 @@ final class GameEngine {
     func removePuck() {
         isPuckMoving = false
         velocity = .zero
+        vanishesAtWall = false
         puck = Self.offBoard
         recentFrames.removeAll()
     }

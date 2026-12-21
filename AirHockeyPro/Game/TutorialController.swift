@@ -67,7 +67,8 @@ final class TutorialController: ObservableObject {
     }
 
     /// 動かすステップの目印の輪（盤面座標）
-    static let targets = [CGPoint(x: 300, y: 940), CGPoint(x: 600, y: 800), CGPoint(x: 450, y: 960)]
+    /// 目印の輪（半径 約 66）が重ならず、台からはみ出さないよう、下の陣地の左下・右上・真ん中下に広げて置く
+    static let targets = [CGPoint(x: 235, y: 955), CGPoint(x: 665, y: 775), CGPoint(x: 450, y: 950)]
     /// ターゲットに入ったとみなす、マレットの中心からの距離
     static let targetReach: CGFloat = 34
     /// 守るステップで何回はじき返せばよいか
@@ -107,6 +108,7 @@ final class TutorialController: ObservableObject {
         game = GameController(practice: true)
         game.onStep = { [weak self] in self?.update() }
         game.onPracticeGoal = { [weak self] top in self?.handleGoal(top: top) }
+        game.engine.onPuckVanished = { [weak self] in self?.handleReturnVanished() }
         game.onPracticeHit = { [weak self] speed, radius in self?.handleHit(speed: speed, radius: radius) }
     }
 
@@ -304,17 +306,26 @@ final class TutorialController: ObservableObject {
             let level: HitTag.Level = speed >= 22 * Board.unit ? .fast : speed <= 12 * Board.unit ? .slow : .normal
             hitTag = HitTag(level: level, point: game.engine.snapshot.puck, at: Date())
         case .defend:
-            guard clearedAt == nil, pendingPlacement == nil else { return }
+            // 打ち返して飛んでいる球をもう一度打っても数えない
+            guard clearedAt == nil, pendingPlacement == nil, !game.engine.vanishesAtWall else { return }
             saves += 1
+            // 打ち返した球は、壁・ゴールに触れる直前まで飛ばしてから消す（跳ね返らず、ゴールにもならない）。
+            // 次の球は、消えてから送る（handleReturnVanished）
+            game.engine.vanishesAtWall = true
             if saves >= Self.savesNeeded {
                 clear()
             } else {
                 say("ナイス！")
-                launchDefendPuck(after: 0.9)
             }
         default:
             break
         }
+    }
+
+    /// 打ち返した球が壁・ゴールの手前で消えたら、次の球を送る
+    private func handleReturnVanished() {
+        guard step == .defend, clearedAt == nil else { return }
+        launchDefendPuck(after: 0.5)
     }
 
     private func handleGoal(top: Bool) {

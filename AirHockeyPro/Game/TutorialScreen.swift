@@ -51,6 +51,11 @@ private struct TutorialBoard: View {
                                     reachedAt: tutorial.targetReachedAt, space: space)
                     }
                     GameViewRepresentable(controller: game)
+                    // ターゲットに入った瞬間の印は、マレットより上に出す（マレットで隠れないように）
+                    if step == .move {
+                        TargetClearPop(index: tutorial.targetIndex, cleared: tutorial.clearedAt != nil,
+                                       reachedAt: tutorial.targetReachedAt, space: space)
+                    }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
                 .shakesWithTable(strength: game.shakeStrength, count: game.shakeCount, space: space)
@@ -355,6 +360,9 @@ private struct ChipView: View {
 
 /// まだの輪は灰色の点線と番号、いま目指す輪は脈打つ青い輪。入った輪は青い丸に白いチェック（入った瞬間にはずむ）
 private struct TargetRings: View {
+    /// 目印の輪の半径：いちばん大きいマレットよりひと回り大きく（マレットが上に乗っても輪が外にのぞく）
+    static var radius: CGFloat { GameEngine.maxMalletRadius + 10 }
+
     let index: Int
     let cleared: Bool
     /// 最後にターゲットに入った時刻
@@ -369,21 +377,35 @@ private struct TargetRings: View {
                 let doneCount = cleared ? TutorialController.targets.count : index
                 for (i, target) in TutorialController.targets.enumerated() {
                     let c = space.point(target)
-                    let r = space.length(TutorialController.targetReach + 14)
+                    let r = space.length(Self.radius)
                     if i < doneCount {
                         let since = i == doneCount - 1 ? reachedAt.map { now.timeIntervalSince($0) } ?? 9 : 9
-                        // 広がって消える輪
-                        if since < 0.5 {
-                            let k = since / 0.5
-                            let br = r * (0.8 + 0.9 * CGFloat(Ease.outCubic(k)))
-                            context.stroke(Path(ellipseIn: CGRect(x: c.x - br, y: c.y - br, width: br * 2, height: br * 2)),
-                                           with: .color(Palette.blueLight.opacity(1 - k)), lineWidth: space.length(6))
-                        }
-                        let dr = r * 0.7 * CGFloat(Ease.outBack(Ease.clamp(since / 0.35)))
+                        // できた目印は輪いっぱいの青い円に替わる（マレットが乗っていても、まわりが青くのぞく）
+                        // 青い円が広がり、そのあと一度ふくらんで弾む
+                        let grow = CGFloat(Ease.outBack(Ease.clamp(since / 0.35)))
+                        let bump = since > 0.35 && since < 0.65 ? CGFloat(sin((since - 0.35) / 0.3 * .pi)) * 0.12 : 0
+                        let dr = r * grow * (1 + bump)
                         guard dr > 0.5 else { continue }
                         let disk = Path(ellipseIn: CGRect(x: c.x - dr, y: c.y - dr, width: dr * 2, height: dr * 2))
                         context.fill(disk, with: .color(Palette.blueDark))
                         context.stroke(disk, with: .color(.white), lineWidth: space.length(4))
+                        // 縁を明るい青の光がぐるりと一周する（輪はマレットより大きいので、マレットが乗っていても外側に見える）
+                        if since < 0.65 {
+                            let sweep = Ease.outCubic(Ease.clamp(since / 0.4))
+                            var arc = Path()
+                            arc.addArc(center: c, radius: dr - space.length(5), startAngle: .degrees(-90),
+                                       endAngle: .degrees(-90 + 360 * sweep), clockwise: false)
+                            let fade = since < 0.45 ? 1 : max(0, 1 - (since - 0.45) / 0.2)
+                            context.stroke(arc, with: .color(Palette.blueLight.opacity(fade)),
+                                           style: StrokeStyle(lineWidth: space.length(10), lineCap: .round))
+                        }
+                        // 弾むときに外側へにじむ光
+                        if bump > 0 {
+                            let gr = dr + space.length(8)
+                            context.stroke(Path(ellipseIn: CGRect(x: c.x - gr, y: c.y - gr, width: gr * 2, height: gr * 2)),
+                                           with: .color(Palette.blueLight.opacity(Double(bump / 0.12) * 0.7)),
+                                           lineWidth: space.length(12))
+                        }
                         var check = Path()
                         check.move(to: CGPoint(x: c.x - dr * 0.42, y: c.y + dr * 0.02))
                         check.addLine(to: CGPoint(x: c.x - dr * 0.1, y: c.y + dr * 0.34))
@@ -417,6 +439,43 @@ private struct TargetRings: View {
         context.draw(Text("\(i + 1)").font(Font(AppFont.teko(size: space.length(40), weight: 700) as CTFont))
                         .foregroundColor(color),
                      at: CGPoint(x: c.x, y: c.y + space.length(3)))
+    }
+}
+
+/// ターゲットに入った瞬間の印（マレットより上に描く）。輪の中が白く光り、輪から外へ光が広がる
+private struct TargetClearPop: View {
+    let index: Int
+    let cleared: Bool
+    let reachedAt: Date?
+    let space: BoardSpace
+
+    static let duration: Double = 0.5
+
+    var body: some View {
+        TimelineView(.animation) { timeline in
+            Canvas { context, _ in
+                let doneCount = cleared ? TutorialController.targets.count : index
+                guard doneCount > 0, let reachedAt else { return }
+                let since = timeline.date.timeIntervalSince(reachedAt)
+                guard since >= 0, since < Self.duration else { return }
+                let c = space.point(TutorialController.targets[doneCount - 1])
+                let r = space.length(TargetRings.radius)
+
+                // 入った瞬間に輪の中が白く光り、輪から外へ光が広がって消える
+                if since < 0.25 {
+                    let disk = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
+                    context.fill(disk, with: .color(.white.opacity(0.5 * (1 - since / 0.25))))
+                }
+                if since < 0.5 {
+                    let k = since / 0.5
+                    let br = r * (1 + 0.8 * CGFloat(Ease.outCubic(k)))
+                    context.stroke(Path(ellipseIn: CGRect(x: c.x - br, y: c.y - br, width: br * 2, height: br * 2)),
+                                   with: .color(Palette.blueLight.opacity(1 - k)),
+                                   lineWidth: space.length(CGFloat(2 + 10 * (1 - k))))
+                }
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
