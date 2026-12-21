@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import QuartzCore
 
 /// ゲームの進行状態を SwiftUI と GameView の間で共有する
 final class GameController: ObservableObject {
@@ -118,8 +119,11 @@ final class GameController: ObservableObject {
     static let replayFrameCount = 54
     /// スロー再生の遅さ（2.5 倍の時間をかけて再生）
     static let replaySlowdown: Double = 2.5
-    /// 再生し終わってから再開するまでの間
-    static let replayHold: Double = 0.3
+    /// 再生し終わってから再開するまでの間（スロー再生の終わりにパックがゴールへ吸い込まれるのを見せきる）
+    static let replayHold: Double = 0.6
+    /// パックがゴールの穴へ吸い込まれる時間（ゴールの瞬間）と、スロー再生の終わりでの時間
+    static let goalSinkDuration: Double = 0.3
+    static let replaySinkDuration: Double = 0.5
 
     // MARK: 試合開始のカウントダウン
 
@@ -154,6 +158,8 @@ final class GameController: ObservableObject {
 
     private(set) var replayFrames: [GameEngine.Snapshot] = []
     private var goalElapsed: Double = 0
+    /// 練習でゴールに入った瞬間のパックの位置と時刻（パックが置き直されたら使わない）
+    private var practiceSink: (point: CGPoint, start: CFTimeInterval)?
     /// いま「あと 1 点」の側（MATCH POINT は、新しくあと 1 点になった側が出たときだけ知らせる）
     private var matchPointRed = false
     private var matchPointBlue = false
@@ -199,6 +205,7 @@ final class GameController: ObservableObject {
         engine.onGoal = { [weak self] s1, s2, topGoal in
             guard let self else { return }
             if self.isPractice {
+                self.practiceSink = (self.engine.snapshot.puck, CACurrentMediaTime())
                 SoundPlayer.shared.play(.point)
                 self.shake(0.4)
                 self.engine.clearScores()
@@ -415,6 +422,30 @@ final class GameController: ObservableObject {
         if goalElapsed >= goalSequenceDuration {
             finishGoalSequence()
         }
+    }
+
+    /// パックがゴールの穴へ吸い込まれる進み具合（0 = ゴールラインの上、1 = 奥へ沈んで見えない）。
+    /// ゴールは、パックの縁がゴールラインに届いた瞬間に決まる。その場で消さずに、ゴールの瞬間とスロー再生の終わりで
+    /// 奥へ引き込まれて消えるように見せる。吸い込まれている最中・あとでなければ nil
+    func goalSinkProgress(now: CFTimeInterval) -> Double? {
+        if phase == .goal, !replayFrames.isEmpty {
+            if goalElapsed < Self.goalBannerDuration {
+                return min(goalElapsed / Self.goalSinkDuration, 1)
+            }
+            // スロー再生がゴールの瞬間（最後のフレーム）に着いてから
+            let reachLast = Double(replayFrames.count - 1) * GameEngine.timeStep * Self.replaySlowdown
+            let t = goalElapsed - Self.goalBannerDuration - reachLast
+            return t > 0 ? min(t / Self.replaySinkDuration, 1) : nil
+        }
+        if isPractice, let sink = practiceSink {
+            // パックが置き直されたら（動き出した・別の場所へ移った）おしまい
+            guard !engine.isPuckInPlay, engine.snapshot.puck == sink.point else {
+                practiceSink = nil
+                return nil
+            }
+            return min((now - sink.start) / Self.goalSinkDuration, 1)
+        }
+        return nil
     }
 
     /// ゴール演出中に画面に触れたら、スロー再生を飛ばす

@@ -153,12 +153,33 @@ final class GameView: UIView {
                                                   : controller.engine.snapshot
         place(redLayer, at: current.red.position, radius: current.red.radius)
         place(blueLayer, at: current.blue.position, radius: current.blue.radius)
-        let puck = puckAppearance()
+        var puck = puckAppearance()
+        var puckPoint = current.puck
+        // ゴールに入ったら、ゴールの奥へ吸い込まれて消える（軌跡もいっしょに薄く）
+        if let k = controller.goalSinkProgress(now: now) {
+            let sink = Self.sunk(current.puck, progress: k)
+            puckPoint = sink.point
+            puck = (puck.opacity * sink.opacity, puck.scale * sink.scale)
+        }
         puckLayer.opacity = puck.opacity
-        place(puckLayer, at: current.puck, radius: GameEngine.puckRadius * puck.scale)
-        renderTrail(history: frames.dropLast(), head: current)
+        place(puckLayer, at: puckPoint, radius: GameEngine.puckRadius * puck.scale)
+        renderTrail(history: frames.dropLast(), head: current, fade: puck.opacity)
         renderRings()
         CATransaction.commit()
+    }
+
+    /// ゴールの穴へ吸い込まれるパック。ゴールの口から奥の台形のくぼみ（y 225〜262）へ、
+    /// だんだん速く引き込まれながら小さくなり、後半で消える
+    private static func sunk(_ p: CGPoint, progress k: Double) -> (point: CGPoint, scale: CGFloat, opacity: Float) {
+        let top = p.y < Board.midY
+        let e = CGFloat(k * k)
+        let r = GameEngine.puckRadius
+        // くぼみの奥（下のゴールは中心線で上下を折り返した位置）。横はくぼみの狭い側に収まるよう寄せる
+        let depthY: CGFloat = top ? 236 : Board.center.y * 2 - 236
+        let targetX = min(max(p.x, 329 + r), 570 - r)
+        let point = CGPoint(x: p.x + (targetX - p.x) * e, y: p.y + (depthY - p.y) * e)
+        let opacity = k < 0.55 ? 1 : max(0, 1 - (k - 0.55) / 0.45)
+        return (point, 1 - 0.5 * e, Float(opacity))
     }
 
     /// カウントダウン中はパックを隠し、GO! で上から落ちてくるように大きめから縮めて出す
@@ -172,7 +193,7 @@ final class GameView: UIView {
     }
 
     /// パックの軌跡。1 フレームに進んだ距離が大きいほど濃く、古いほど薄く小さく
-    private func renderTrail(history: ArraySlice<GameEngine.Snapshot>, head: GameEngine.Snapshot) {
+    private func renderTrail(history: ArraySlice<GameEngine.Snapshot>, head: GameEngine.Snapshot, fade puckFade: Float = 1) {
         let points = history.suffix(trailLayers.count).map(\.puck) + [head.puck]   // 古い順
         let color: CGColor
         switch head.lastHitTop {
@@ -193,7 +214,7 @@ final class GameView: UIView {
             // 普段の速さ（10）くらいから見え始め、最高速（25）付近で最も濃い
             let strength = min(max((speed - 9 * Board.unit) / (16 * Board.unit), 0), 1)
             let fade = 1 - CGFloat(i + 1) / CGFloat(trailLayers.count + 1)
-            trail.opacity = Float(0.55 * strength * fade)
+            trail.opacity = Float(0.55 * strength * fade) * puckFade
 
             let r = space.length(GameEngine.puckRadius * (0.95 - 0.5 * CGFloat(i) / CGFloat(trailLayers.count)))
             trail.backgroundColor = color

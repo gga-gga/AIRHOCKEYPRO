@@ -45,6 +45,11 @@ private struct TutorialBoard: View {
 
                 ZStack {
                     GameTableView(showsTopPauseBase: false)
+                    // MOVE の目印は台の上・マレットとパックの下に描く（目印に入ったマレットが隠れないように）
+                    if step == .move {
+                        TargetRings(index: tutorial.targetIndex, cleared: tutorial.clearedAt != nil,
+                                    reachedAt: tutorial.targetReachedAt, space: space)
+                    }
                     GameViewRepresentable(controller: game)
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
@@ -55,10 +60,6 @@ private struct TutorialBoard: View {
                     .position(space.point(Board.center.x, 2 * Board.midY - 182.5))
                     .shakesWithTable(strength: game.shakeStrength, count: game.shakeCount, space: space)
 
-                if step == .move {
-                    TargetRings(index: tutorial.targetIndex, cleared: tutorial.clearedAt != nil,
-                                reachedAt: tutorial.targetReachedAt, space: space)
-                }
                 if step == .resize {
                     LimitRing(engine: game.engine, space: space)
                 }
@@ -1034,7 +1035,8 @@ private struct RulesCard: View {
     let onNext: () -> Void
 
     var body: some View {
-        TutorialPanel(title: "RULES", size: CGSize(width: 820, height: 760), space: space) {
+        // 中身（見出しの下 170 ＋ 3 行 ＋ 注記 ＋ NEXT）が 760 ではぎりぎりなので、NEXT の下に少し余白をとる
+        TutorialPanel(title: "RULES", size: CGSize(width: 820, height: 800), space: space) {
             VStack(spacing: space.length(20)) {
                 row("POINTS", "先取点", "5・7・10 点のどれかを先に取ったら勝ち")
                 // 2 行になるものは、語の途中で切れないよう区切りの位置を決めておく
